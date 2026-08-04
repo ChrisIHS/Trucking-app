@@ -1,0 +1,725 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Backhaul Load Board — Prototype</title>
+<style>
+  :root{
+    --navy:#0f2942;
+    --navy-light:#1c3f5e;
+    --accent:#e8a33d;
+    --accent-dark:#c8842a;
+    --green:#2f8f5b;
+    --red:#c14545;
+    --gray:#6b7785;
+    --bg:#f4f6f8;
+    --card:#ffffff;
+    --border:#e1e6eb;
+  }
+  *{box-sizing:border-box;}
+  body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;background:var(--bg);color:#1b1f24;}
+  header{background:var(--navy);color:#fff;padding:14px 24px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;}
+  header .brand{display:flex;align-items:center;gap:10px;font-size:19px;font-weight:700;}
+  header .brand .dot{width:10px;height:10px;background:var(--accent);border-radius:50%;display:inline-block;}
+  header .identity{display:flex;align-items:center;gap:8px;font-size:13px;background:rgba(255,255,255,0.08);padding:6px 10px;border-radius:8px;}
+  header .identity input{background:rgba(255,255,255,0.12);border:1px solid rgba(255,255,255,0.25);color:#fff;padding:5px 8px;border-radius:6px;font-size:13px;width:170px;}
+  header .identity input::placeholder{color:rgba(255,255,255,0.6);}
+  header select.role-select{background:var(--accent);color:#2b1d05;border:none;padding:6px 10px;border-radius:6px;font-weight:600;font-size:13px;cursor:pointer;}
+  .layout{display:flex;min-height:calc(100vh - 60px);}
+  nav.side{width:210px;background:var(--navy-light);color:#fff;padding:16px 0;flex-shrink:0;}
+  nav.side button{display:block;width:100%;text-align:left;background:none;border:none;color:#cfe0ee;padding:11px 20px;font-size:14px;cursor:pointer;border-left:3px solid transparent;}
+  nav.side button:hover{background:rgba(255,255,255,0.06);}
+  nav.side button.active{background:rgba(255,255,255,0.1);border-left-color:var(--accent);color:#fff;font-weight:600;}
+  nav.side .count{float:right;background:rgba(255,255,255,0.15);border-radius:10px;padding:1px 8px;font-size:11px;}
+  main{flex:1;padding:22px 28px;max-width:1100px;}
+  h1.page-title{font-size:21px;margin:0 0 4px;color:var(--navy);}
+  p.page-sub{color:var(--gray);font-size:13.5px;margin:0 0 18px;}
+  .stats-row{display:flex;gap:14px;margin-bottom:20px;flex-wrap:wrap;}
+  .stat-card{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:14px 18px;min-width:130px;flex:1;}
+  .stat-card .num{font-size:24px;font-weight:700;color:var(--navy);}
+  .stat-card .label{font-size:12px;color:var(--gray);margin-top:2px;}
+  .filters{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:14px 16px;margin-bottom:16px;display:flex;gap:12px;flex-wrap:wrap;align-items:end;}
+  .filters .field{display:flex;flex-direction:column;gap:4px;}
+  .filters label{font-size:11px;color:var(--gray);font-weight:600;text-transform:uppercase;letter-spacing:.3px;}
+  .filters select, .filters input{padding:7px 9px;border:1px solid var(--border);border-radius:6px;font-size:13px;min-width:140px;}
+  .filters button.clear{padding:7px 12px;border:1px solid var(--border);background:#fff;border-radius:6px;font-size:13px;cursor:pointer;color:var(--gray);}
+  .card-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:14px;}
+  .card{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:16px;}
+  .card .top-row{display:flex;justify-content:space-between;align-items:start;gap:8px;margin-bottom:6px;}
+  .card .company{font-weight:700;font-size:15px;color:var(--navy);}
+  .card .equip{display:inline-block;background:#eef3f8;color:var(--navy);font-size:11.5px;font-weight:600;padding:3px 9px;border-radius:20px;margin-top:2px;}
+  .badge{font-size:11px;font-weight:700;padding:3px 9px;border-radius:20px;white-space:nowrap;text-transform:uppercase;letter-spacing:.3px;}
+  .badge.open{background:#e7f0fb;color:#1a5fa8;}
+  .badge.bidding{background:#fdf1de;color:var(--accent-dark);}
+  .badge.booked{background:#e6f4ea;color:var(--green);}
+  .badge.rejected{background:#f4e6e6;color:var(--red);}
+  .badge.pending{background:#fdf1de;color:var(--accent-dark);}
+  .badge.accepted{background:#e6f4ea;color:var(--green);}
+  .card .loc-row{font-size:13.5px;margin:8px 0 4px;color:#333;}
+  .card .loc-row b{color:var(--navy);}
+  .card .meta{font-size:12.5px;color:var(--gray);margin-bottom:10px;}
+  .card .notes{font-size:12.5px;color:#444;background:#f8f9fb;border-radius:6px;padding:8px 10px;margin-bottom:10px;}
+  .btn{display:inline-block;background:var(--accent);color:#2b1d05;border:none;padding:8px 14px;border-radius:7px;font-size:13px;font-weight:700;cursor:pointer;}
+  .btn:hover{background:var(--accent-dark);color:#fff;}
+  .btn.secondary{background:var(--navy);color:#fff;}
+  .btn.secondary:hover{background:var(--navy-light);}
+  .btn.ghost{background:#fff;border:1px solid var(--border);color:var(--navy);}
+  .btn.small{padding:5px 10px;font-size:12px;}
+  .btn.danger{background:#fff;border:1px solid var(--red);color:var(--red);}
+  .empty-state{text-align:center;padding:50px 20px;color:var(--gray);background:var(--card);border:1px dashed var(--border);border-radius:10px;}
+  form.stack{display:flex;flex-direction:column;gap:14px;max-width:620px;}
+  form.stack .row2{display:flex;gap:12px;}
+  form.stack .row2 > div{flex:1;}
+  form.stack label{font-size:12.5px;font-weight:600;color:var(--navy);margin-bottom:5px;display:block;}
+  form.stack input, form.stack select, form.stack textarea{width:100%;padding:9px 10px;border:1px solid var(--border);border-radius:7px;font-size:13.5px;font-family:inherit;}
+  form.stack textarea{resize:vertical;min-height:60px;}
+  .form-card{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:22px;}
+  .activity-block{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:16px;margin-bottom:14px;}
+  .activity-block h3{margin:0 0 4px;font-size:15px;color:var(--navy);}
+  .bid-row{display:flex;justify-content:space-between;align-items:center;padding:9px 0;border-top:1px solid var(--border);font-size:13px;}
+  .bid-row:first-of-type{border-top:1px solid var(--border);}
+  .bid-row .price{font-weight:700;color:var(--navy);}
+  .overlay{position:fixed;inset:0;background:rgba(15,41,66,0.5);display:flex;align-items:center;justify-content:center;z-index:50;padding:20px;}
+  .modal{background:#fff;border-radius:12px;padding:24px;max-width:480px;width:100%;max-height:88vh;overflow-y:auto;}
+  .modal h2{margin:0 0 4px;font-size:17px;color:var(--navy);}
+  .modal .sub{font-size:12.5px;color:var(--gray);margin-bottom:16px;}
+  .modal .actions{display:flex;justify-content:flex-end;gap:10px;margin-top:16px;}
+  .toast{position:fixed;bottom:20px;right:20px;background:var(--navy);color:#fff;padding:12px 18px;border-radius:8px;font-size:13.5px;z-index:60;box-shadow:0 4px 14px rgba(0,0,0,0.2);}
+  .section-title{font-size:13px;font-weight:700;color:var(--navy);text-transform:uppercase;letter-spacing:.4px;margin:22px 0 10px;}
+  .section-title:first-child{margin-top:0;}
+  @media (max-width:760px){
+    .layout{flex-direction:column;}
+    nav.side{width:100%;display:flex;overflow-x:auto;padding:8px;}
+    nav.side button{white-space:nowrap;border-left:none;border-bottom:3px solid transparent;}
+    nav.side button.active{border-left:none;border-bottom-color:var(--accent);}
+    main{padding:16px;}
+  }
+</style>
+</head>
+<body>
+<div id="app"></div>
+
+<script>
+/* =========================================================
+   BACKHAUL LOAD BOARD — CLICKABLE PROTOTYPE
+   Single-file demo app. Data persists in this browser via
+   localStorage. No server / real backend — for concept
+   validation and demoing the core marketplace workflow.
+   ========================================================= */
+
+const EQUIPMENT_TYPES = ["Dry Van","Flatbed","Reefer (Refrigerated)","Step Deck","B-Train","Super B","Tanker","Lowboy","LTL / Straight Truck"];
+
+const CITIES = [
+  {city:"Calgary", prov:"AB"}, {city:"Edmonton", prov:"AB"}, {city:"Red Deer", prov:"AB"},
+  {city:"Fort McMurray", prov:"AB"}, {city:"Grande Prairie", prov:"AB"}, {city:"Lethbridge", prov:"AB"},
+  {city:"Medicine Hat", prov:"AB"}, {city:"Vancouver", prov:"BC"}, {city:"Prince George", prov:"BC"},
+  {city:"Kamloops", prov:"BC"}, {city:"Fort St. John", prov:"BC"}, {city:"Kelowna", prov:"BC"},
+  {city:"Surrey", prov:"BC"}, {city:"Regina", prov:"SK"}, {city:"Saskatoon", prov:"SK"},
+  {city:"Estevan", prov:"SK"}, {city:"Moose Jaw", prov:"SK"}, {city:"Swift Current", prov:"SK"}
+];
+
+const STORE_KEY = "backhaulLoadBoard_data_v1";
+const IDENTITY_KEY = "backhaulLoadBoard_identity_v1";
+
+function uid(prefix){ return prefix + "_" + Date.now().toString(36) + Math.random().toString(36).slice(2,7); }
+function todayPlus(days){ const d=new Date(); d.setDate(d.getDate()+days); return d.toISOString().slice(0,10); }
+function fmtDate(s){ if(!s) return "—"; const d=new Date(s+"T00:00:00"); return d.toLocaleDateString("en-CA",{month:"short",day:"numeric",year:"numeric"}); }
+
+function seedData(){
+  const trucks = [
+    {id:uid("trk"), carrierName:"Northline Freight Ltd.", equipment:"Dry Van", city:"Calgary", prov:"AB", availFrom:todayPlus(1), availTo:todayPlus(4), notes:"53' dry van, tandem drive, air-ride. Prefer loads heading north or west.", status:"available"},
+    {id:uid("trk"), carrierName:"Prairie Sky Transport", equipment:"Flatbed", city:"Regina", prov:"SK", availFrom:todayPlus(2), availTo:todayPlus(5), notes:"48' flatbed w/ tarps &amp; chains. Steel or lumber experience.", status:"available"},
+    {id:uid("trk"), carrierName:"Rocky Mountain Hauling", equipment:"Reefer (Refrigerated)", city:"Vancouver", prov:"BC", availFrom:todayPlus(1), availTo:todayPlus(3), notes:"Reefer unit, food grade, continuous temp logging.", status:"available"},
+    {id:uid("trk"), carrierName:"Boreal Carriers Inc.", equipment:"B-Train", city:"Fort McMurray", prov:"AB", availFrom:todayPlus(3), availTo:todayPlus(6), notes:"B-train super-b conversion available, oilfield route experience.", status:"available"},
+    {id:uid("trk"), carrierName:"Peace Region Logistics", equipment:"Step Deck", city:"Grande Prairie", prov:"AB", availFrom:todayPlus(2), availTo:todayPlus(4), notes:"Step deck, ramps on board, can haul equipment/machinery.", status:"available"},
+    {id:uid("trk"), carrierName:"Saskatoon Bulk Transport", equipment:"Tanker", city:"Saskatoon", prov:"SK", availFrom:todayPlus(1), availTo:todayPlus(2), notes:"Food-grade tanker, wash-out cert available on request.", status:"available"},
+    {id:uid("trk"), carrierName:"Fraser Valley Freight", equipment:"Dry Van", city:"Kamloops", prov:"BC", availFrom:todayPlus(4), availTo:todayPlus(7), notes:"53' van, willing to run any Western Canada lane.", status:"available"},
+  ];
+
+  const openRequests = [
+    {id:uid("req"), type:"open", shipperName:"Alta Building Supply", pickup:"Edmonton, AB", delivery:"Fort McMurray, AB", pickupDate:todayPlus(3), equipment:"Dry Van", weight:"18,000 lbs", notes:"Palletized building materials, dock-to-dock, tailgate not required.", status:"open"},
+    {id:uid("req"), type:"open", shipperName:"Western Ag Co-op", pickup:"Regina, SK", delivery:"Calgary, AB", pickupDate:todayPlus(4), equipment:"Flatbed", weight:"32,000 lbs", notes:"Bagged seed on pallets, tarp required.", status:"open"},
+    {id:uid("req"), type:"open", shipperName:"Coastal Foods Distribution", pickup:"Vancouver, BC", delivery:"Kelowna, BC", pickupDate:todayPlus(2), equipment:"Reefer (Refrigerated)", weight:"12,000 lbs", notes:"Chilled goods, must maintain 2-4°C, temp recorder required.", status:"open"},
+  ];
+
+  const bids = [];
+  saveData({trucks, requests: openRequests, bids});
+}
+
+function loadData(){
+  const raw = localStorage.getItem(STORE_KEY);
+  if(!raw){ seedData(); return loadData(); }
+  try{ return JSON.parse(raw); }catch(e){ seedData(); return loadData(); }
+}
+function saveData(data){ localStorage.setItem(STORE_KEY, JSON.stringify(data)); }
+
+function loadIdentity(){
+  const raw = localStorage.getItem(IDENTITY_KEY);
+  if(!raw){ const def={role:"carrier", companyName:""}; localStorage.setItem(IDENTITY_KEY, JSON.stringify(def)); return def; }
+  try{ return JSON.parse(raw); }catch(e){ return {role:"carrier", companyName:""}; }
+}
+function saveIdentity(id){ localStorage.setItem(IDENTITY_KEY, JSON.stringify(id)); }
+
+// ---------------- App State ----------------
+let DATA = loadData();
+let IDENTITY = loadIdentity();
+let VIEW = "board";
+let FILTERS = { prov:"", equipment:"", search:"" };
+let modal = null; // {type, payload}
+let toastMsg = null;
+
+function setToast(msg){ toastMsg = msg; render(); setTimeout(()=>{ toastMsg=null; render(); }, 2600); }
+
+// ---------------- Derived helpers ----------------
+function myCarrierTrucks(){ return DATA.trucks.filter(t => t.carrierName === IDENTITY.companyName); }
+function myShipperRequests(){ return DATA.requests.filter(r => r.shipperName === IDENTITY.companyName); }
+function bidsForRequest(reqId){ return DATA.bids.filter(b => b.requestId === reqId); }
+function myBids(){ return DATA.bids.filter(b => b.carrierName === IDENTITY.companyName); }
+function directRequestsForMyTrucks(){
+  const truckIds = myCarrierTrucks().map(t=>t.id);
+  return DATA.requests.filter(r => r.type==="direct" && truckIds.includes(r.truckId));
+}
+
+// ---------------- Actions ----------------
+function postTruck(form){
+  DATA.trucks.push({
+    id: uid("trk"), carrierName: form.carrierName, equipment: form.equipment,
+    city: form.city, prov: form.prov, availFrom: form.availFrom, availTo: form.availTo,
+    notes: form.notes || "", status: "available"
+  });
+  saveData(DATA);
+  IDENTITY = {role:"carrier", companyName: form.carrierName}; saveIdentity(IDENTITY);
+  setToast("Truck availability posted to the board.");
+  VIEW = "board"; render();
+}
+
+function postLoadRequest(form){
+  DATA.requests.push({
+    id: uid("req"), type:"open", shipperName: form.shipperName, pickup: form.pickup,
+    delivery: form.delivery, pickupDate: form.pickupDate, equipment: form.equipment,
+    weight: form.weight || "", notes: form.notes || "", status:"open"
+  });
+  saveData(DATA);
+  IDENTITY = {role:"shipper", companyName: form.shipperName}; saveIdentity(IDENTITY);
+  setToast("Load request posted — carriers can now bid.");
+  VIEW = "requests"; render();
+}
+
+function requestQuoteOnTruck(truck, form){
+  DATA.requests.push({
+    id: uid("req"), type:"direct", truckId: truck.id, shipperName: form.shipperName,
+    pickup: `${truck.city}, ${truck.prov}`, delivery: form.delivery, pickupDate: form.pickupDate,
+    equipment: truck.equipment, weight: form.weight || "", notes: form.notes || "", status:"open"
+  });
+  saveData(DATA);
+  IDENTITY = {role:"shipper", companyName: form.shipperName}; saveIdentity(IDENTITY);
+  modal = null;
+  setToast(`Quote request sent to ${truck.carrierName}.`);
+  render();
+}
+
+function submitBid(request, form){
+  DATA.bids.push({
+    id: uid("bid"), requestId: request.id, carrierName: form.carrierName,
+    truckId: form.truckId || null, price: form.price, transitNotes: form.transitNotes || "",
+    status:"pending", submittedAt: Date.now()
+  });
+  const r = DATA.requests.find(r=>r.id===request.id);
+  if(r && r.status==="open") r.status = "bidding";
+  saveData(DATA);
+  IDENTITY = {role:"carrier", companyName: form.carrierName}; saveIdentity(IDENTITY);
+  modal = null;
+  setToast("Bid submitted.");
+  render();
+}
+
+function acceptBid(bid){
+  DATA.bids.forEach(b=>{
+    if(b.requestId === bid.requestId){ b.status = (b.id===bid.id) ? "accepted" : "rejected"; }
+  });
+  const req = DATA.requests.find(r=>r.id===bid.requestId);
+  if(req) req.status = "booked";
+  if(bid.truckId){ const t = DATA.trucks.find(t=>t.id===bid.truckId); if(t) t.status="booked"; }
+  else {
+    // open request accepted bid — mark that carrier's matching truck (by name) booked if one exists in same city
+    const t = DATA.trucks.find(t=> t.carrierName===bid.carrierName && t.status==="available");
+    if(t) t.status = "booked";
+  }
+  saveData(DATA);
+  setToast("Bid accepted — load booked!");
+  render();
+}
+
+function resetDemoData(){
+  localStorage.removeItem(STORE_KEY);
+  DATA = loadData();
+  setToast("Demo data reset to sample state.");
+  render();
+}
+
+// ---------------- Render: layout pieces ----------------
+function renderHeader(){
+  return `
+  <header>
+    <div class="brand"><span class="dot"></span> Backhaul Load Board <span style="font-weight:400;font-size:12px;opacity:.75;margin-left:6px;">prototype</span></div>
+    <div style="display:flex;align-items:center;gap:10px;">
+      <div class="identity">
+        <span>Acting as</span>
+        <select class="role-select" id="roleSelect" onchange="onRoleChange(this.value)">
+          <option value="carrier" ${IDENTITY.role==="carrier"?"selected":""}>Carrier</option>
+          <option value="shipper" ${IDENTITY.role==="shipper"?"selected":""}>Shipper</option>
+        </select>
+        <input id="companyNameInput" type="text" placeholder="Your company name" value="${escapeAttr(IDENTITY.companyName)}" oninput="onCompanyNameChange(this.value)">
+      </div>
+    </div>
+  </header>`;
+}
+
+function navItem(view, label, count){
+  return `<button class="${VIEW===view?"active":""}" onclick="setView('${view}')">${label}${count!==undefined?`<span class="count">${count}</span>`:""}</button>`;
+}
+
+function renderNav(){
+  return `
+  <nav class="side">
+    ${navItem("board","Load Board", DATA.trucks.filter(t=>t.status==="available").length)}
+    ${navItem("requests","Open Load Requests", DATA.requests.filter(r=>r.type==="open"&&r.status!=="booked").length)}
+    ${navItem("post-truck","Post Truck Availability")}
+    ${navItem("post-load","Post a Load Request")}
+    ${navItem("activity","My Activity")}
+    <div style="padding:16px 20px 4px;">
+      <button onclick="resetDemoData()" style="border-left:none;font-size:11.5px;opacity:.6;padding:6px 0;">↺ Reset demo data</button>
+    </div>
+  </nav>`;
+}
+
+function escapeAttr(s){ return (s||"").replace(/"/g,'&quot;'); }
+
+// ---------------- Render: views ----------------
+function renderBoard(){
+  let trucks = DATA.trucks.filter(t=>t.status==="available");
+  if(FILTERS.prov) trucks = trucks.filter(t=>t.prov===FILTERS.prov);
+  if(FILTERS.equipment) trucks = trucks.filter(t=>t.equipment===FILTERS.equipment);
+  if(FILTERS.search) trucks = trucks.filter(t=> (t.city+" "+t.carrierName).toLowerCase().includes(FILTERS.search.toLowerCase()));
+
+  const provOptions = [...new Set(CITIES.map(c=>c.prov))];
+
+  return `
+  <h1 class="page-title">Load Board</h1>
+  <p class="page-sub">Trucks currently sitting empty and available for a return-route / backhaul load. Search by location, date, or equipment to find a match.</p>
+
+  <div class="stats-row">
+    <div class="stat-card"><div class="num">${DATA.trucks.filter(t=>t.status==="available").length}</div><div class="label">Trucks available</div></div>
+    <div class="stat-card"><div class="num">${DATA.requests.filter(r=>r.status!=="booked").length}</div><div class="label">Open load requests</div></div>
+    <div class="stat-card"><div class="num">${DATA.bids.filter(b=>b.status==="pending").length}</div><div class="label">Pending bids</div></div>
+    <div class="stat-card"><div class="num">${DATA.requests.filter(r=>r.status==="booked").length}</div><div class="label">Loads booked</div></div>
+  </div>
+
+  <div class="filters">
+    <div class="field"><label>Province</label>
+      <select onchange="setFilter('prov', this.value)">
+        <option value="">All</option>
+        ${provOptions.map(p=>`<option value="${p}" ${FILTERS.prov===p?"selected":""}>${p}</option>`).join("")}
+      </select>
+    </div>
+    <div class="field"><label>Equipment</label>
+      <select onchange="setFilter('equipment', this.value)">
+        <option value="">All types</option>
+        ${EQUIPMENT_TYPES.map(e=>`<option value="${e}" ${FILTERS.equipment===e?"selected":""}>${e}</option>`).join("")}
+      </select>
+    </div>
+    <div class="field"><label>Search city / carrier</label>
+      <input type="text" placeholder="e.g. Calgary" value="${escapeAttr(FILTERS.search)}" oninput="setFilter('search', this.value)">
+    </div>
+    <button class="clear" onclick="clearFilters()">Clear filters</button>
+  </div>
+
+  ${trucks.length===0 ? `<div class="empty-state">No trucks match those filters right now.</div>` : `
+  <div class="card-grid">
+    ${trucks.map(t=>`
+      <div class="card">
+        <div class="top-row">
+          <div>
+            <div class="company">${t.carrierName}</div>
+            <span class="equip">${t.equipment}</span>
+          </div>
+          <span class="badge open">Available</span>
+        </div>
+        <div class="loc-row">📍 <b>${t.city}, ${t.prov}</b></div>
+        <div class="meta">Available ${fmtDate(t.availFrom)} – ${fmtDate(t.availTo)}</div>
+        ${t.notes?`<div class="notes">${t.notes}</div>`:""}
+        <button class="btn" onclick='openModal("requestQuote", ${JSON.stringify(t.id)})'>Request a Quote</button>
+      </div>
+    `).join("")}
+  </div>`}
+  `;
+}
+
+function renderRequests(){
+  const reqs = DATA.requests.filter(r=>r.type==="open");
+  return `
+  <h1 class="page-title">Open Load Requests</h1>
+  <p class="page-sub">Loads posted by shippers looking for a carrier. Any carrier can submit a bid — no truck posting required first.</p>
+
+  ${reqs.length===0 ? `<div class="empty-state">No open load requests yet.</div>` : `
+  <div class="card-grid">
+    ${reqs.map(r=>{
+      const bids = bidsForRequest(r.id);
+      return `
+      <div class="card">
+        <div class="top-row">
+          <div>
+            <div class="company">${r.shipperName}</div>
+            <span class="equip">${r.equipment}</span>
+          </div>
+          <span class="badge ${r.status==="booked"?"booked":r.status==="bidding"?"bidding":"open"}">${r.status}</span>
+        </div>
+        <div class="loc-row">${r.pickup} → <b>${r.delivery}</b></div>
+        <div class="meta">Pickup ${fmtDate(r.pickupDate)}${r.weight?` · ${r.weight}`:""} · ${bids.length} bid${bids.length===1?"":"s"}</div>
+        ${r.notes?`<div class="notes">${r.notes}</div>`:""}
+        ${r.status==="booked"
+          ? `<span class="badge booked">Booked</span>`
+          : `<button class="btn secondary" onclick='openModal("submitBid", ${JSON.stringify(r.id)})'>Submit a Bid</button>`}
+      </div>`;
+    }).join("")}
+  </div>`}
+  `;
+}
+
+function renderPostTruck(){
+  const defaultCity = CITIES[0];
+  return `
+  <h1 class="page-title">Post Truck Availability</h1>
+  <p class="page-sub">Let shippers know where your empty truck will be, and when — so they can send you a backhaul request.</p>
+  <div class="form-card">
+    <form class="stack" onsubmit="return handlePostTruck(event)">
+      <div>
+        <label>Carrier / Company Name</label>
+        <input name="carrierName" required value="${escapeAttr(IDENTITY.role==='carrier'?IDENTITY.companyName:'')}" placeholder="e.g. Northline Freight Ltd.">
+      </div>
+      <div class="row2">
+        <div>
+          <label>Current / Upcoming City</label>
+          <select name="city" id="cityPick" onchange="syncProv()">
+            ${CITIES.map(c=>`<option value="${c.city}" data-prov="${c.prov}">${c.city}, ${c.prov}</option>`).join("")}
+          </select>
+        </div>
+        <div>
+          <label>Equipment Type</label>
+          <select name="equipment">${EQUIPMENT_TYPES.map(e=>`<option value="${e}">${e}</option>`).join("")}</select>
+        </div>
+      </div>
+      <div class="row2">
+        <div>
+          <label>Available From</label>
+          <input type="date" name="availFrom" required value="${todayPlus(1)}">
+        </div>
+        <div>
+          <label>Available Until</label>
+          <input type="date" name="availTo" required value="${todayPlus(4)}">
+        </div>
+      </div>
+      <div>
+        <label>Notes (equipment specs, preferred lanes, restrictions)</label>
+        <textarea name="notes" placeholder="e.g. 53' dry van, air-ride, prefer loads heading north"></textarea>
+      </div>
+      <div><button class="btn" type="submit">Post to Load Board</button></div>
+    </form>
+  </div>
+  `;
+}
+
+function renderPostLoad(){
+  return `
+  <h1 class="page-title">Post a Load Request</h1>
+  <p class="page-sub">Tell carriers what you need moved. This appears on the Open Load Requests board for any carrier to bid on.</p>
+  <div class="form-card">
+    <form class="stack" onsubmit="return handlePostLoad(event)">
+      <div>
+        <label>Shipper / Company Name</label>
+        <input name="shipperName" required value="${escapeAttr(IDENTITY.role==='shipper'?IDENTITY.companyName:'')}" placeholder="e.g. Alta Building Supply">
+      </div>
+      <div class="row2">
+        <div>
+          <label>Pickup Location</label>
+          <input name="pickup" required placeholder="e.g. Edmonton, AB">
+        </div>
+        <div>
+          <label>Delivery Location</label>
+          <input name="delivery" required placeholder="e.g. Fort McMurray, AB">
+        </div>
+      </div>
+      <div class="row2">
+        <div>
+          <label>Pickup Date</label>
+          <input type="date" name="pickupDate" required value="${todayPlus(2)}">
+        </div>
+        <div>
+          <label>Equipment Needed</label>
+          <select name="equipment">${EQUIPMENT_TYPES.map(e=>`<option value="${e}">${e}</option>`).join("")}</select>
+        </div>
+      </div>
+      <div>
+        <label>Approx. Weight / Volume (optional)</label>
+        <input name="weight" placeholder="e.g. 18,000 lbs">
+      </div>
+      <div>
+        <label>Notes</label>
+        <textarea name="notes" placeholder="Load details, dock requirements, tarping, etc."></textarea>
+      </div>
+      <div><button class="btn" type="submit">Post Load Request</button></div>
+    </form>
+  </div>
+  `;
+}
+
+function renderActivity(){
+  if(!IDENTITY.companyName){
+    return `<h1 class="page-title">My Activity</h1><div class="empty-state">Enter your company name in the top bar, and post a truck or a load, to see your activity here.</div>`;
+  }
+
+  let html = `<h1 class="page-title">My Activity</h1><p class="page-sub">Everything tied to <b>${IDENTITY.companyName}</b> across the marketplace.</p>`;
+
+  // Carrier: truck postings + direct requests against them
+  const trucks = myCarrierTrucks();
+  if(trucks.length){
+    html += `<div class="section-title">My Truck Postings</div>`;
+    trucks.forEach(t=>{
+      const directReqs = DATA.requests.filter(r=>r.truckId===t.id);
+      html += `<div class="activity-block">
+        <div class="top-row">
+          <h3>${t.city}, ${t.prov} — ${t.equipment}</h3>
+          <span class="badge ${t.status==='booked'?'booked':'open'}">${t.status}</span>
+        </div>
+        <div class="meta">Available ${fmtDate(t.availFrom)} – ${fmtDate(t.availTo)}</div>
+        ${directReqs.length===0 ? `<p style="font-size:13px;color:var(--gray);margin:8px 0 0;">No quote requests yet on this truck.</p>` :
+          directReqs.map(r=>`
+            <div class="bid-row" style="flex-direction:column;align-items:stretch;gap:6px;">
+              <div style="display:flex;justify-content:space-between;">
+                <span><b>${r.shipperName}</b> — ${r.pickup} → ${r.delivery} (${fmtDate(r.pickupDate)})</span>
+                <span class="badge ${r.status==='booked'?'booked':r.status==='bidding'?'bidding':'open'}">${r.status}</span>
+              </div>
+              ${r.status!=='booked' ? `<button class="btn small secondary" style="align-self:flex-start;" onclick='openModal("submitBid", ${JSON.stringify(r.id)})'>Submit a Bid</button>` : ""}
+            </div>
+          `).join("")}
+      </div>`;
+    });
+  }
+
+  // Carrier: bids I've submitted
+  const bids = myBids();
+  if(bids.length){
+    html += `<div class="section-title">Bids I've Submitted</div>`;
+    html += `<div class="activity-block">`;
+    bids.forEach(b=>{
+      const req = DATA.requests.find(r=>r.id===b.requestId);
+      if(!req) return;
+      html += `<div class="bid-row">
+        <span>${req.shipperName}: ${req.pickup} → ${req.delivery} — <span class="price">$${b.price}</span></span>
+        <span class="badge ${b.status}">${b.status}</span>
+      </div>`;
+    });
+    html += `</div>`;
+  }
+
+  // Shipper: my load requests + bids received
+  const myReqs = myShipperRequests();
+  if(myReqs.length){
+    html += `<div class="section-title">My Load Requests</div>`;
+    myReqs.forEach(r=>{
+      const reqBids = bidsForRequest(r.id);
+      html += `<div class="activity-block">
+        <div class="top-row">
+          <h3>${r.pickup} → ${r.delivery}</h3>
+          <span class="badge ${r.status==='booked'?'booked':r.status==='bidding'?'bidding':'open'}">${r.status}</span>
+        </div>
+        <div class="meta">Pickup ${fmtDate(r.pickupDate)} · ${r.equipment}${r.weight?` · ${r.weight}`:""}</div>
+        ${reqBids.length===0 ? `<p style="font-size:13px;color:var(--gray);margin:8px 0 0;">No bids received yet.</p>` :
+          reqBids.map(b=>`
+            <div class="bid-row">
+              <span>${b.carrierName} — <span class="price">$${b.price}</span>${b.transitNotes?` · ${b.transitNotes}`:""}</span>
+              <span style="display:flex;align-items:center;gap:8px;">
+                <span class="badge ${b.status}">${b.status}</span>
+                ${b.status==='pending' ? `<button class="btn small" onclick='acceptBidFromUI(${JSON.stringify(b.id)})'>Accept</button>` : ""}
+              </span>
+            </div>
+          `).join("")}
+      </div>`;
+    });
+  }
+
+  if(!trucks.length && !bids.length && !myReqs.length){
+    html += `<div class="empty-state">No activity yet for ${IDENTITY.companyName}. Post a truck or a load request to get started.</div>`;
+  }
+
+  return html;
+}
+
+// ---------------- Modal ----------------
+function renderModal(){
+  if(!modal) return "";
+  if(modal.type === "requestQuote"){
+    const truck = DATA.trucks.find(t=>t.id===modal.payload);
+    if(!truck) { modal=null; return ""; }
+    return `
+    <div class="overlay" onclick="closeModalIfBackground(event)">
+      <div class="modal">
+        <h2>Request a Quote</h2>
+        <div class="sub">${truck.carrierName} — ${truck.equipment} available in ${truck.city}, ${truck.prov} (${fmtDate(truck.availFrom)} – ${fmtDate(truck.availTo)})</div>
+        <form class="stack" onsubmit="return handleRequestQuote(event, '${truck.id}')">
+          <div>
+            <label>Your Company Name</label>
+            <input name="shipperName" required value="${escapeAttr(IDENTITY.role==='shipper'?IDENTITY.companyName:'')}" placeholder="e.g. Alta Building Supply">
+          </div>
+          <div>
+            <label>Delivery Location</label>
+            <input name="delivery" required placeholder="Where does this load need to go?">
+          </div>
+          <div>
+            <label>Pickup Date</label>
+            <input type="date" name="pickupDate" required value="${truck.availFrom}">
+          </div>
+          <div>
+            <label>Approx. Weight / Volume (optional)</label>
+            <input name="weight" placeholder="e.g. 20,000 lbs">
+          </div>
+          <div>
+            <label>Notes</label>
+            <textarea name="notes" placeholder="Load details, dock requirements, etc."></textarea>
+          </div>
+          <div class="actions">
+            <button type="button" class="btn ghost" onclick="closeModal()">Cancel</button>
+            <button type="submit" class="btn">Send Request</button>
+          </div>
+        </form>
+      </div>
+    </div>`;
+  }
+  if(modal.type === "submitBid"){
+    const req = DATA.requests.find(r=>r.id===modal.payload);
+    if(!req) { modal=null; return ""; }
+    return `
+    <div class="overlay" onclick="closeModalIfBackground(event)">
+      <div class="modal">
+        <h2>Submit a Bid</h2>
+        <div class="sub">${req.shipperName}: ${req.pickup} → ${req.delivery} · pickup ${fmtDate(req.pickupDate)} · ${req.equipment}</div>
+        <form class="stack" onsubmit="return handleSubmitBid(event, '${req.id}')">
+          <div>
+            <label>Your Company Name</label>
+            <input name="carrierName" required value="${escapeAttr(IDENTITY.role==='carrier'?IDENTITY.companyName:'')}" placeholder="e.g. Northline Freight Ltd.">
+          </div>
+          <div>
+            <label>Bid Price (CAD)</label>
+            <input name="price" type="number" min="0" required placeholder="e.g. 1450">
+          </div>
+          <div>
+            <label>Notes (transit time, equipment, availability)</label>
+            <textarea name="transitNotes" placeholder="e.g. Can pick up same day, 53' dry van"></textarea>
+          </div>
+          <div class="actions">
+            <button type="button" class="btn ghost" onclick="closeModal()">Cancel</button>
+            <button type="submit" class="btn secondary">Submit Bid</button>
+          </div>
+        </form>
+      </div>
+    </div>`;
+  }
+  return "";
+}
+
+// ---------------- Event handlers ----------------
+function setView(v){ VIEW = v; modal = null; render(); }
+function setFilter(key, val){ FILTERS[key] = val; render(); }
+function clearFilters(){ FILTERS = {prov:"", equipment:"", search:""}; render(); }
+function onRoleChange(v){ IDENTITY.role = v; saveIdentity(IDENTITY); render(); }
+function onCompanyNameChange(v){ IDENTITY.companyName = v; saveIdentity(IDENTITY); }
+function openModal(type, payload){ modal = {type, payload}; render(); }
+function closeModal(){ modal = null; render(); }
+function closeModalIfBackground(e){ if(e.target.classList.contains("overlay")) closeModal(); }
+function syncProv(){ /* no-op, province derived on submit */ }
+
+function handlePostTruck(e){
+  e.preventDefault();
+  const f = e.target;
+  const citySelect = f.elements["city"];
+  const prov = citySelect.selectedOptions[0].getAttribute("data-prov");
+  postTruck({
+    carrierName: f.elements["carrierName"].value.trim(),
+    city: citySelect.value, prov,
+    equipment: f.elements["equipment"].value,
+    availFrom: f.elements["availFrom"].value,
+    availTo: f.elements["availTo"].value,
+    notes: f.elements["notes"].value.trim()
+  });
+  return false;
+}
+
+function handlePostLoad(e){
+  e.preventDefault();
+  const f = e.target;
+  postLoadRequest({
+    shipperName: f.elements["shipperName"].value.trim(),
+    pickup: f.elements["pickup"].value.trim(),
+    delivery: f.elements["delivery"].value.trim(),
+    pickupDate: f.elements["pickupDate"].value,
+    equipment: f.elements["equipment"].value,
+    weight: f.elements["weight"].value.trim(),
+    notes: f.elements["notes"].value.trim()
+  });
+  return false;
+}
+
+function handleRequestQuote(e, truckId){
+  e.preventDefault();
+  const f = e.target;
+  const truck = DATA.trucks.find(t=>t.id===truckId);
+  requestQuoteOnTruck(truck, {
+    shipperName: f.elements["shipperName"].value.trim(),
+    delivery: f.elements["delivery"].value.trim(),
+    pickupDate: f.elements["pickupDate"].value,
+    weight: f.elements["weight"].value.trim(),
+    notes: f.elements["notes"].value.trim()
+  });
+  return false;
+}
+
+function handleSubmitBid(e, requestId){
+  e.preventDefault();
+  const f = e.target;
+  const req = DATA.requests.find(r=>r.id===requestId);
+  const carrierName = f.elements["carrierName"].value.trim();
+  const myTruck = DATA.trucks.find(t=>t.carrierName===carrierName && t.status==="available");
+  submitBid(req, {
+    carrierName,
+    truckId: req.type==="direct" ? req.truckId : (myTruck ? myTruck.id : null),
+    price: f.elements["price"].value,
+    transitNotes: f.elements["transitNotes"].value.trim()
+  });
+  return false;
+}
+
+function acceptBidFromUI(bidId){
+  const bid = DATA.bids.find(b=>b.id===bidId);
+  if(bid) acceptBid(bid);
+}
+
+// ---------------- Root render ----------------
+function render(){
+  const viewFns = { board: renderBoard, requests: renderRequests, "post-truck": renderPostTruck, "post-load": renderPostLoad, activity: renderActivity };
+  const app = document.getElementById("app");
+  app.innerHTML = `
+    ${renderHeader()}
+    <div class="layout">
+      ${renderNav()}
+      <main>${viewFns[VIEW]()}</main>
+    </div>
+    ${renderModal()}
+    ${toastMsg ? `<div class="toast">${toastMsg}</div>` : ""}
+  `;
+}
+
+render();
+</script>
+</body>
+</html>
