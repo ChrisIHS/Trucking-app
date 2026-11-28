@@ -88,6 +88,18 @@
   .toast{position:fixed;bottom:20px;right:20px;background:var(--navy);color:#fff;padding:12px 18px;border-radius:8px;font-size:13.5px;z-index:60;box-shadow:0 4px 14px rgba(0,0,0,0.2);}
   .section-title{font-size:13px;font-weight:700;color:var(--navy);text-transform:uppercase;letter-spacing:.4px;margin:22px 0 10px;}
   .section-title:first-child{margin-top:0;}
+  .tabs{display:flex;gap:8px;margin-bottom:16px;}
+  .tabs button{flex:0 0 auto;padding:9px 18px;border:1px solid var(--border);background:#fff;border-radius:8px;font-size:14px;font-weight:600;color:var(--navy);cursor:pointer;}
+  .tabs button.active{background:var(--navy);border-color:var(--navy);color:#fff;}
+  form.stack .check-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:8px;}
+  form.stack .check-grid label{display:flex;align-items:center;gap:8px;font-weight:500;margin:0;padding:8px 10px;border:1px solid var(--border);border-radius:7px;cursor:pointer;}
+  form.stack .check-grid input, form.stack label.inline-check input{width:auto;}
+  form.stack label.inline-check{display:flex;align-items:center;gap:8px;font-weight:500;}
+  .form-error{color:var(--red);font-size:13px;font-weight:600;min-height:0;}
+  .hint{font-size:12px;color:var(--gray);margin-top:4px;}
+  .reg-chip{background:rgba(47,143,91,0.25);color:#bdf0d2;font-size:12px;font-weight:700;padding:4px 9px;border-radius:20px;white-space:nowrap;}
+  .signup-link{background:none;border:1px solid rgba(255,255,255,0.4);color:#fff;font-size:12px;font-weight:700;padding:4px 10px;border-radius:20px;cursor:pointer;white-space:nowrap;}
+  .signup-link:hover{background:rgba(255,255,255,0.12);}
   @media (max-width:760px){
     .layout{flex-direction:column;}
     nav.side{width:100%;display:flex;overflow-x:auto;padding:8px;}
@@ -108,7 +120,7 @@
    validation and demoing the core marketplace workflow.
    ========================================================= */
 
-const EQUIPMENT_TYPES = ["Dry Van","Flatbed","Reefer (Refrigerated)","Step Deck","B-Train","Super B","Tanker","Lowboy","LTL / Straight Truck"];
+const EQUIPMENT_TYPES = ["Dry Van","Flatbed","Step Deck","Lowboy","LTL / Straight Truck","Hot Shot","Picker","Winch Truck"];
 
 const CITIES = [
   {city:"Calgary", prov:"AB"}, {city:"Edmonton", prov:"AB"}, {city:"Red Deer", prov:"AB"},
@@ -119,8 +131,9 @@ const CITIES = [
   {city:"Estevan", prov:"SK"}, {city:"Moose Jaw", prov:"SK"}, {city:"Swift Current", prov:"SK"}
 ];
 
-const STORE_KEY = "backhaulLoadBoard_data_v1";
-const IDENTITY_KEY = "backhaulLoadBoard_identity_v1";
+// v2: equipment list changed and accounts added. New keys so stale v1 data (with the removed equipment types) isn't reused.
+const STORE_KEY = "backhaulLoadBoard_data_v2";
+const IDENTITY_KEY = "backhaulLoadBoard_identity_v2";
 
 function uid(prefix){ return prefix + "_" + Date.now().toString(36) + Math.random().toString(36).slice(2,7); }
 function todayPlus(days){ const d=new Date(); d.setDate(d.getDate()+days); return d.toISOString().slice(0,10); }
@@ -130,27 +143,31 @@ function seedData(){
   const trucks = [
     {id:uid("trk"), carrierName:"Northline Freight Ltd.", equipment:"Dry Van", city:"Calgary", prov:"AB", availFrom:todayPlus(1), availTo:todayPlus(4), notes:"53' dry van, tandem drive, air-ride. Prefer loads heading north or west.", status:"available"},
     {id:uid("trk"), carrierName:"Prairie Sky Transport", equipment:"Flatbed", city:"Regina", prov:"SK", availFrom:todayPlus(2), availTo:todayPlus(5), notes:"48' flatbed w/ tarps &amp; chains. Steel or lumber experience.", status:"available"},
-    {id:uid("trk"), carrierName:"Rocky Mountain Hauling", equipment:"Reefer (Refrigerated)", city:"Vancouver", prov:"BC", availFrom:todayPlus(1), availTo:todayPlus(3), notes:"Reefer unit, food grade, continuous temp logging.", status:"available"},
-    {id:uid("trk"), carrierName:"Boreal Carriers Inc.", equipment:"B-Train", city:"Fort McMurray", prov:"AB", availFrom:todayPlus(3), availTo:todayPlus(6), notes:"B-train super-b conversion available, oilfield route experience.", status:"available"},
+    {id:uid("trk"), carrierName:"Rocky Mountain Hauling", equipment:"Hot Shot", city:"Vancouver", prov:"BC", availFrom:todayPlus(1), availTo:todayPlus(3), notes:"1-ton dually with 40' gooseneck deck. Time-critical and expedited loads.", status:"available"},
+    {id:uid("trk"), carrierName:"Boreal Carriers Inc.", equipment:"Winch Truck", city:"Fort McMurray", prov:"AB", availFrom:todayPlus(3), availTo:todayPlus(6), notes:"Tandem winch truck, oilfield route experience, can move rig mats and equipment.", status:"available"},
     {id:uid("trk"), carrierName:"Peace Region Logistics", equipment:"Step Deck", city:"Grande Prairie", prov:"AB", availFrom:todayPlus(2), availTo:todayPlus(4), notes:"Step deck, ramps on board, can haul equipment/machinery.", status:"available"},
-    {id:uid("trk"), carrierName:"Saskatoon Bulk Transport", equipment:"Tanker", city:"Saskatoon", prov:"SK", availFrom:todayPlus(1), availTo:todayPlus(2), notes:"Food-grade tanker, wash-out cert available on request.", status:"available"},
+    {id:uid("trk"), carrierName:"Saskatoon Picker Services", equipment:"Picker", city:"Saskatoon", prov:"SK", availFrom:todayPlus(1), availTo:todayPlus(2), notes:"Boom/picker truck, self-loading and unloading, operator included.", status:"available"},
     {id:uid("trk"), carrierName:"Fraser Valley Freight", equipment:"Dry Van", city:"Kamloops", prov:"BC", availFrom:todayPlus(4), availTo:todayPlus(7), notes:"53' van, willing to run any Western Canada lane.", status:"available"},
   ];
 
   const openRequests = [
     {id:uid("req"), type:"open", shipperName:"Alta Building Supply", pickup:"Edmonton, AB", delivery:"Fort McMurray, AB", pickupDate:todayPlus(3), equipment:"Dry Van", weight:"18,000 lbs", notes:"Palletized building materials, dock-to-dock, tailgate not required.", status:"open"},
     {id:uid("req"), type:"open", shipperName:"Western Ag Co-op", pickup:"Regina, SK", delivery:"Calgary, AB", pickupDate:todayPlus(4), equipment:"Flatbed", weight:"32,000 lbs", notes:"Bagged seed on pallets, tarp required.", status:"open"},
-    {id:uid("req"), type:"open", shipperName:"Coastal Foods Distribution", pickup:"Vancouver, BC", delivery:"Kelowna, BC", pickupDate:todayPlus(2), equipment:"Reefer (Refrigerated)", weight:"12,000 lbs", notes:"Chilled goods, must maintain 2-4°C, temp recorder required.", status:"open"},
+    {id:uid("req"), type:"open", shipperName:"Coastal Building Products", pickup:"Vancouver, BC", delivery:"Kelowna, BC", pickupDate:todayPlus(2), equipment:"Hot Shot", weight:"6,000 lbs", notes:"Time-sensitive fixtures for a job site, needs to arrive same day.", status:"open"},
   ];
 
   const bids = [];
-  saveData({trucks, requests: openRequests, bids});
+  saveData({trucks, requests: openRequests, bids, accounts: []});
 }
 
 function loadData(){
   const raw = localStorage.getItem(STORE_KEY);
   if(!raw){ seedData(); return loadData(); }
-  try{ return JSON.parse(raw); }catch(e){ seedData(); return loadData(); }
+  try{
+    const d = JSON.parse(raw);
+    if(!Array.isArray(d.accounts)) d.accounts = [];
+    return d;
+  }catch(e){ seedData(); return loadData(); }
 }
 function saveData(data){ localStorage.setItem(STORE_KEY, JSON.stringify(data)); }
 
@@ -166,6 +183,7 @@ let DATA = loadData();
 let IDENTITY = loadIdentity();
 let VIEW = "board";
 let FILTERS = { prov:"", equipment:"", search:"" };
+let SIGNUP_ROLE = IDENTITY.role; // which sign-up tab is showing
 let modal = null; // {type, payload}
 let toastMsg = null;
 
@@ -251,6 +269,19 @@ function acceptBid(bid){
   render();
 }
 
+function isRegistered(){
+  const name = (IDENTITY.companyName||"").trim().toLowerCase();
+  return !!name && DATA.accounts.some(a => a.role===IDENTITY.role && a.companyName.toLowerCase()===name);
+}
+
+function signUp(account){
+  DATA.accounts.push({ id: uid("acct"), createdAt: Date.now(), ...account });
+  saveData(DATA);
+  IDENTITY = {role: account.role, companyName: account.companyName}; saveIdentity(IDENTITY);
+  setToast(account.role==="carrier" ? "Welcome aboard! Post your first truck." : "Welcome aboard! Post your first load.");
+  VIEW = account.role==="carrier" ? "post-truck" : "post-load"; render();
+}
+
 function resetDemoData(){
   localStorage.removeItem(STORE_KEY);
   DATA = loadData();
@@ -271,6 +302,7 @@ function renderHeader(){
           <option value="shipper" ${IDENTITY.role==="shipper"?"selected":""}>Shipper</option>
         </select>
         <input id="companyNameInput" type="text" placeholder="Your company name" value="${escapeAttr(IDENTITY.companyName)}" oninput="onCompanyNameChange(this.value)">
+        ${isRegistered() ? `<span class="reg-chip">✓ Registered</span>` : `<button class="signup-link" onclick="setSignupRole(IDENTITY.role); setView('signup')">Sign up</button>`}
       </div>
     </div>
   </header>`;
@@ -288,6 +320,7 @@ function renderNav(){
     ${navItem("post-truck","Post Truck Availability")}
     ${navItem("post-load","Post a Load Request")}
     ${navItem("activity","My Activity")}
+    ${navItem("signup","Sign Up")}
     <div style="padding:16px 20px 4px;">
       <button onclick="resetDemoData()" style="border-left:none;font-size:11.5px;opacity:.6;padding:6px 0;">↺ Reset demo data</button>
     </div>
@@ -469,6 +502,92 @@ function renderPostLoad(){
         <textarea name="notes" placeholder="Load details, dock requirements, tarping, etc."></textarea>
       </div>
       <div><button class="btn" type="submit">Post Load Request</button></div>
+    </form>
+  </div>
+  `;
+}
+
+function renderSignup(){
+  const isCarrier = SIGNUP_ROLE === "carrier";
+  const nCarriers = DATA.accounts.filter(a=>a.role==="carrier").length;
+  const nShippers = DATA.accounts.filter(a=>a.role==="shipper").length;
+  const equipmentChecks = EQUIPMENT_TYPES.map(e=>`<label><input type="checkbox" name="equipment" value="${e}"> ${e}</label>`).join("");
+
+  return `
+  <h1 class="page-title">Sign Up</h1>
+  <p class="page-sub">Create a free account. Carriers list empty trucks and bid on loads; shippers post loads and request quotes. Prototype only: details are saved in this browser and there is no password or real login yet. ${nCarriers} carrier${nCarriers===1?"":"s"} and ${nShippers} shipper${nShippers===1?"":"s"} registered here so far.</p>
+
+  <div class="tabs">
+    <button class="${isCarrier?"active":""}" onclick="setSignupRole('carrier')">I'm a Carrier</button>
+    <button class="${!isCarrier?"active":""}" onclick="setSignupRole('shipper')">I'm a Shipper</button>
+  </div>
+
+  <div class="form-card">
+    <form class="stack" onsubmit="return handleSignup(event, '${SIGNUP_ROLE}')">
+      <div>
+        <label>${isCarrier?"Carrier / Company Name":"Shipper / Company Name"}</label>
+        <input name="companyName" required value="${escapeAttr(IDENTITY.role===SIGNUP_ROLE?IDENTITY.companyName:'')}" placeholder="${isCarrier?"e.g. Northline Freight Ltd.":"e.g. Alta Building Supply"}">
+      </div>
+      <div class="row2">
+        <div>
+          <label>Contact Name</label>
+          <input name="contactName" required placeholder="e.g. Dan Smith">
+        </div>
+        <div>
+          <label>Phone</label>
+          <input name="phone" type="tel" required placeholder="e.g. 403-555-0123">
+        </div>
+      </div>
+      <div class="row2">
+        <div>
+          <label>Email</label>
+          <input name="email" type="email" required placeholder="you@company.com">
+        </div>
+        <div>
+          <label>${isCarrier?"Home Terminal / Base City":"City"}</label>
+          <select name="city">
+            ${CITIES.map(c=>`<option value="${c.city}" data-prov="${c.prov}">${c.city}, ${c.prov}</option>`).join("")}
+          </select>
+        </div>
+      </div>
+      ${isCarrier ? `
+      <div class="row2">
+        <div>
+          <label>NSC / Carrier Profile Number (optional)</label>
+          <input name="nscNumber" placeholder="e.g. AB123-4567">
+        </div>
+        <div>
+          <label>Number of Trucks</label>
+          <input name="fleetSize" type="number" min="1" required placeholder="e.g. 5">
+        </div>
+      </div>
+      <div>
+        <label>Equipment You Run (select all that apply)</label>
+        <div class="check-grid">${equipmentChecks}</div>
+      </div>
+      <div>
+        <label class="inline-check"><input type="checkbox" name="insurance" required> I carry valid cargo and liability insurance</label>
+      </div>
+      ` : `
+      <div>
+        <label>What Do You Typically Ship?</label>
+        <input name="freightType" required placeholder="e.g. Palletized building materials">
+      </div>
+      <div>
+        <label>Loads Per Month</label>
+        <select name="volume">
+          <option value="1-5">1 to 5</option>
+          <option value="6-20">6 to 20</option>
+          <option value="20+">20+</option>
+        </select>
+      </div>
+      <div>
+        <label>Equipment You Usually Need (optional)</label>
+        <div class="check-grid">${equipmentChecks}</div>
+      </div>
+      `}
+      <div class="form-error" id="signupError"></div>
+      <div><button class="btn" type="submit">Create ${isCarrier?"Carrier":"Shipper"} Account</button></div>
     </form>
   </div>
   `;
@@ -699,6 +818,40 @@ function handleSubmitBid(e, requestId){
   return false;
 }
 
+function setSignupRole(r){ SIGNUP_ROLE = r; render(); }
+
+function handleSignup(e, role){
+  e.preventDefault();
+  const f = e.target;
+  const err = f.querySelector("#signupError");
+  const equipment = [...f.querySelectorAll('input[name="equipment"]:checked')].map(i=>i.value);
+  const email = f.elements["email"].value.trim().toLowerCase();
+
+  if(role==="carrier" && equipment.length===0){ err.textContent = "Select at least one equipment type."; return false; }
+  if(DATA.accounts.some(a=>a.role===role && a.email===email)){ err.textContent = `That email is already registered as a ${role}.`; return false; }
+
+  const citySelect = f.elements["city"];
+  const account = {
+    role,
+    companyName: f.elements["companyName"].value.trim(),
+    contactName: f.elements["contactName"].value.trim(),
+    phone: f.elements["phone"].value.trim(),
+    email,
+    city: citySelect.value,
+    prov: citySelect.selectedOptions[0].getAttribute("data-prov"),
+    equipment
+  };
+  if(role==="carrier"){
+    account.nscNumber = f.elements["nscNumber"].value.trim();
+    account.fleetSize = f.elements["fleetSize"].value;
+  } else {
+    account.freightType = f.elements["freightType"].value.trim();
+    account.volume = f.elements["volume"].value;
+  }
+  signUp(account);
+  return false;
+}
+
 function acceptBidFromUI(bidId){
   const bid = DATA.bids.find(b=>b.id===bidId);
   if(bid) acceptBid(bid);
@@ -706,7 +859,7 @@ function acceptBidFromUI(bidId){
 
 // ---------------- Root render ----------------
 function render(){
-  const viewFns = { board: renderBoard, requests: renderRequests, "post-truck": renderPostTruck, "post-load": renderPostLoad, activity: renderActivity };
+  const viewFns = { board: renderBoard, requests: renderRequests, "post-truck": renderPostTruck, "post-load": renderPostLoad, activity: renderActivity, signup: renderSignup };
   const app = document.getElementById("app");
   app.innerHTML = `
     ${renderHeader()}
