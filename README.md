@@ -1,4 +1,4 @@
-# Backhaul Load Board — Prototype
+# OG Load Board — Prototype
 
 Single-file clickable prototype for Dan's trucking backhaul marketplace concept.
 
