@@ -141,13 +141,13 @@ function fmtDate(s){ if(!s) return "—"; const d=new Date(s+"T00:00:00"); retur
 
 function seedData(){
   const trucks = [
-    {id:uid("trk"), carrierName:"Northline Freight Ltd.", equipment:"Dry Van", city:"Calgary", prov:"AB", availFrom:todayPlus(1), availTo:todayPlus(4), notes:"53' dry van, tandem drive, air-ride. Prefer loads heading north or west.", status:"available"},
-    {id:uid("trk"), carrierName:"Prairie Sky Transport", equipment:"Flatbed", city:"Regina", prov:"SK", availFrom:todayPlus(2), availTo:todayPlus(5), notes:"48' flatbed w/ tarps &amp; chains. Steel or lumber experience.", status:"available"},
-    {id:uid("trk"), carrierName:"Rocky Mountain Hauling", equipment:"Hot Shot", city:"Vancouver", prov:"BC", availFrom:todayPlus(1), availTo:todayPlus(3), notes:"1-ton dually with 40' gooseneck deck. Time-critical and expedited loads.", status:"available"},
-    {id:uid("trk"), carrierName:"Boreal Carriers Inc.", equipment:"Winch Truck", city:"Fort McMurray", prov:"AB", availFrom:todayPlus(3), availTo:todayPlus(6), notes:"Tandem winch truck, oilfield route experience, can move rig mats and equipment.", status:"available"},
-    {id:uid("trk"), carrierName:"Peace Region Logistics", equipment:"Step Deck", city:"Grande Prairie", prov:"AB", availFrom:todayPlus(2), availTo:todayPlus(4), notes:"Step deck, ramps on board, can haul equipment/machinery.", status:"available"},
-    {id:uid("trk"), carrierName:"Saskatoon Picker Services", equipment:"Picker", city:"Saskatoon", prov:"SK", availFrom:todayPlus(1), availTo:todayPlus(2), notes:"Boom/picker truck, self-loading and unloading, operator included.", status:"available"},
-    {id:uid("trk"), carrierName:"Fraser Valley Freight", equipment:"Dry Van", city:"Kamloops", prov:"BC", availFrom:todayPlus(4), availTo:todayPlus(7), notes:"53' van, willing to run any Western Canada lane.", status:"available"},
+    {id:uid("trk"), carrierName:"Northline Freight Ltd.", equipment:"Dry Van", from:"Calgary, AB", to:"Edmonton, AB", availFrom:todayPlus(1), availTo:todayPlus(4), notes:"53' dry van, tandem drive, air-ride. Prefer loads heading north or west.", status:"available"},
+    {id:uid("trk"), carrierName:"Prairie Sky Transport", equipment:"Flatbed", from:"Regina, SK", to:"Calgary, AB", availFrom:todayPlus(2), availTo:todayPlus(5), notes:"48' flatbed w/ tarps &amp; chains. Steel or lumber experience.", status:"available"},
+    {id:uid("trk"), carrierName:"Rocky Mountain Hauling", equipment:"Hot Shot", from:"Vancouver, BC", to:"Kamloops, BC", availFrom:todayPlus(1), availTo:todayPlus(3), notes:"1-ton dually with 40' gooseneck deck. Time-critical and expedited loads.", status:"available"},
+    {id:uid("trk"), carrierName:"Boreal Carriers Inc.", equipment:"Winch Truck", from:"Fort McMurray, AB", to:"Edmonton, AB", availFrom:todayPlus(3), availTo:todayPlus(6), notes:"Tandem winch truck, oilfield route experience, can move rig mats and equipment.", status:"available"},
+    {id:uid("trk"), carrierName:"Peace Region Logistics", equipment:"Step Deck", from:"Grande Prairie, AB", to:"Red Deer, AB", availFrom:todayPlus(2), availTo:todayPlus(4), notes:"Step deck, ramps on board, can haul equipment/machinery.", status:"available"},
+    {id:uid("trk"), carrierName:"Saskatoon Picker Services", equipment:"Picker", from:"Saskatoon, SK", to:"Regina, SK", availFrom:todayPlus(1), availTo:todayPlus(2), notes:"Boom/picker truck, self-loading and unloading, operator included.", status:"available"},
+    {id:uid("trk"), carrierName:"Fraser Valley Freight", equipment:"Dry Van", from:"Kamloops, BC", to:"Calgary, AB", availFrom:todayPlus(4), availTo:todayPlus(7), notes:"53' van, willing to run any Western Canada lane.", status:"available"},
   ];
 
   const openRequests = [
@@ -166,6 +166,10 @@ function loadData(){
   try{
     const d = JSON.parse(raw);
     if(!Array.isArray(d.accounts)) d.accounts = [];
+    // Older postings stored a single city/prov; convert to from/to.
+    d.trucks.forEach(t=>{
+      if(t.from === undefined){ t.from = t.city ? `${t.city}, ${t.prov}` : ""; t.to = t.to || ""; }
+    });
     return d;
   }catch(e){ seedData(); return loadData(); }
 }
@@ -182,7 +186,7 @@ function saveIdentity(id){ localStorage.setItem(IDENTITY_KEY, JSON.stringify(id)
 let DATA = loadData();
 let IDENTITY = loadIdentity();
 let VIEW = "board";
-let FILTERS = { prov:"", equipment:"", search:"" };
+let FILTERS = { equipment:"", search:"" };
 let SIGNUP_ROLE = IDENTITY.role; // which sign-up tab is showing
 let modal = null; // {type, payload}
 let toastMsg = null;
@@ -203,7 +207,7 @@ function directRequestsForMyTrucks(){
 function postTruck(form){
   DATA.trucks.push({
     id: uid("trk"), carrierName: form.carrierName, equipment: form.equipment,
-    city: form.city, prov: form.prov, availFrom: form.availFrom, availTo: form.availTo,
+    from: form.from, to: form.to, availFrom: form.availFrom, availTo: form.availTo,
     notes: form.notes || "", status: "available"
   });
   saveData(DATA);
@@ -227,7 +231,7 @@ function postLoadRequest(form){
 function requestQuoteOnTruck(truck, form){
   DATA.requests.push({
     id: uid("req"), type:"direct", truckId: truck.id, shipperName: form.shipperName,
-    pickup: `${truck.city}, ${truck.prov}`, delivery: form.delivery, pickupDate: form.pickupDate,
+    pickup: truck.from, delivery: form.delivery, pickupDate: form.pickupDate,
     equipment: truck.equipment, weight: form.weight || "", notes: form.notes || "", status:"open"
   });
   saveData(DATA);
@@ -332,11 +336,8 @@ function escapeAttr(s){ return (s||"").replace(/"/g,'&quot;'); }
 // ---------------- Render: views ----------------
 function renderBoard(){
   let trucks = DATA.trucks.filter(t=>t.status==="available");
-  if(FILTERS.prov) trucks = trucks.filter(t=>t.prov===FILTERS.prov);
   if(FILTERS.equipment) trucks = trucks.filter(t=>t.equipment===FILTERS.equipment);
-  if(FILTERS.search) trucks = trucks.filter(t=> (t.city+" "+t.carrierName).toLowerCase().includes(FILTERS.search.toLowerCase()));
-
-  const provOptions = [...new Set(CITIES.map(c=>c.prov))];
+  if(FILTERS.search) trucks = trucks.filter(t=> `${t.from} ${t.to} ${t.carrierName}`.toLowerCase().includes(FILTERS.search.toLowerCase()));
 
   return `
   <h1 class="page-title">Load Board</h1>
@@ -350,19 +351,13 @@ function renderBoard(){
   </div>
 
   <div class="filters">
-    <div class="field"><label>Province</label>
-      <select onchange="setFilter('prov', this.value)">
-        <option value="">All</option>
-        ${provOptions.map(p=>`<option value="${p}" ${FILTERS.prov===p?"selected":""}>${p}</option>`).join("")}
-      </select>
-    </div>
     <div class="field"><label>Equipment</label>
       <select onchange="setFilter('equipment', this.value)">
         <option value="">All types</option>
         ${EQUIPMENT_TYPES.map(e=>`<option value="${e}" ${FILTERS.equipment===e?"selected":""}>${e}</option>`).join("")}
       </select>
     </div>
-    <div class="field"><label>Search city / carrier</label>
+    <div class="field"><label>Search location / carrier</label>
       <input type="text" placeholder="e.g. Calgary" value="${escapeAttr(FILTERS.search)}" oninput="setFilter('search', this.value)">
     </div>
     <button class="clear" onclick="clearFilters()">Clear filters</button>
@@ -379,7 +374,7 @@ function renderBoard(){
           </div>
           <span class="badge open">Available</span>
         </div>
-        <div class="loc-row">📍 <b>${t.city}, ${t.prov}</b></div>
+        <div class="loc-row">📍 ${t.from}${t.to?` → <b>${t.to}</b>`:""}</div>
         <div class="meta">Available ${fmtDate(t.availFrom)} – ${fmtDate(t.availTo)}</div>
         ${t.notes?`<div class="notes">${t.notes}</div>`:""}
         <button class="btn" onclick='openModal("requestQuote", ${JSON.stringify(t.id)})'>Request a Quote</button>
@@ -421,10 +416,10 @@ function renderRequests(){
 }
 
 function renderPostTruck(){
-  const defaultCity = CITIES[0];
   return `
   <h1 class="page-title">Post Truck Availability</h1>
-  <p class="page-sub">Let shippers know where your empty truck will be, and when — so they can send you a backhaul request.</p>
+  <p class="page-sub">Let shippers know where your empty truck is leaving from, where it's headed, and when — so they can send you a backhaul request.</p>
+  <datalist id="cityList">${CITIES.map(c=>`<option value="${c.city}, ${c.prov}"></option>`).join("")}</datalist>
   <div class="form-card">
     <form class="stack" onsubmit="return handlePostTruck(event)">
       <div>
@@ -433,15 +428,17 @@ function renderPostTruck(){
       </div>
       <div class="row2">
         <div>
-          <label>Current / Upcoming City</label>
-          <select name="city" id="cityPick" onchange="syncProv()">
-            ${CITIES.map(c=>`<option value="${c.city}" data-prov="${c.prov}">${c.city}, ${c.prov}</option>`).join("")}
-          </select>
+          <label>From (where the truck is leaving)</label>
+          <input name="from" required list="cityList" autocomplete="off" placeholder="e.g. Fort McMurray, AB">
         </div>
         <div>
-          <label>Equipment Type</label>
-          <select name="equipment">${EQUIPMENT_TYPES.map(e=>`<option value="${e}">${e}</option>`).join("")}</select>
+          <label>To (where the truck is headed)</label>
+          <input name="to" required list="cityList" autocomplete="off" placeholder="e.g. Edmonton, AB">
         </div>
+      </div>
+      <div>
+        <label>Equipment Type</label>
+        <select name="equipment">${EQUIPMENT_TYPES.map(e=>`<option value="${e}">${e}</option>`).join("")}</select>
       </div>
       <div class="row2">
         <div>
@@ -608,7 +605,7 @@ function renderActivity(){
       const directReqs = DATA.requests.filter(r=>r.truckId===t.id);
       html += `<div class="activity-block">
         <div class="top-row">
-          <h3>${t.city}, ${t.prov} — ${t.equipment}</h3>
+          <h3>${t.from}${t.to?` → ${t.to}`:""} — ${t.equipment}</h3>
           <span class="badge ${t.status==='booked'?'booked':'open'}">${t.status}</span>
         </div>
         <div class="meta">Available ${fmtDate(t.availFrom)} – ${fmtDate(t.availTo)}</div>
@@ -685,7 +682,7 @@ function renderModal(){
     <div class="overlay" onclick="closeModalIfBackground(event)">
       <div class="modal">
         <h2>Request a Quote</h2>
-        <div class="sub">${truck.carrierName} — ${truck.equipment} available in ${truck.city}, ${truck.prov} (${fmtDate(truck.availFrom)} – ${fmtDate(truck.availTo)})</div>
+        <div class="sub">${truck.carrierName} — ${truck.equipment} going ${truck.from}${truck.to?` → ${truck.to}`:""} (${fmtDate(truck.availFrom)} – ${fmtDate(truck.availTo)})</div>
         <form class="stack" onsubmit="return handleRequestQuote(event, '${truck.id}')">
           <div>
             <label>Your Company Name</label>
@@ -693,7 +690,7 @@ function renderModal(){
           </div>
           <div>
             <label>Delivery Location</label>
-            <input name="delivery" required placeholder="Where does this load need to go?">
+            <input name="delivery" required value="${escapeAttr(truck.to||'')}" placeholder="Where does this load need to go?">
           </div>
           <div>
             <label>Pickup Date</label>
@@ -750,22 +747,20 @@ function renderModal(){
 // ---------------- Event handlers ----------------
 function setView(v){ VIEW = v; modal = null; render(); }
 function setFilter(key, val){ FILTERS[key] = val; render(); }
-function clearFilters(){ FILTERS = {prov:"", equipment:"", search:""}; render(); }
+function clearFilters(){ FILTERS = {equipment:"", search:""}; render(); }
 function onRoleChange(v){ IDENTITY.role = v; saveIdentity(IDENTITY); render(); }
 function onCompanyNameChange(v){ IDENTITY.companyName = v; saveIdentity(IDENTITY); }
 function openModal(type, payload){ modal = {type, payload}; render(); }
 function closeModal(){ modal = null; render(); }
 function closeModalIfBackground(e){ if(e.target.classList.contains("overlay")) closeModal(); }
-function syncProv(){ /* no-op, province derived on submit */ }
 
 function handlePostTruck(e){
   e.preventDefault();
   const f = e.target;
-  const citySelect = f.elements["city"];
-  const prov = citySelect.selectedOptions[0].getAttribute("data-prov");
   postTruck({
     carrierName: f.elements["carrierName"].value.trim(),
-    city: citySelect.value, prov,
+    from: f.elements["from"].value.trim(),
+    to: f.elements["to"].value.trim(),
     equipment: f.elements["equipment"].value,
     availFrom: f.elements["availFrom"].value,
     availTo: f.elements["availTo"].value,
