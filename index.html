@@ -207,7 +207,7 @@ function directRequestsForMyTrucks(){
 function postTruck(form){
   DATA.trucks.push({
     id: uid("trk"), carrierName: form.carrierName, equipment: form.equipment,
-    from: form.from, to: form.to, availFrom: form.availFrom, availTo: form.availTo,
+    from: form.from, via: form.via || "", to: form.to, availFrom: form.availFrom, availTo: form.availTo,
     notes: form.notes || "", status: "available"
   });
   saveData(DATA);
@@ -333,11 +333,14 @@ function renderNav(){
 
 function escapeAttr(s){ return (s||"").replace(/"/g,'&quot;'); }
 
+// "From → Stop → To", skipping any part that's empty
+function routeText(t){ return [t.from, t.via, t.to].filter(Boolean).join(" → "); }
+
 // ---------------- Render: views ----------------
 function renderBoard(){
   let trucks = DATA.trucks.filter(t=>t.status==="available");
   if(FILTERS.equipment) trucks = trucks.filter(t=>t.equipment===FILTERS.equipment);
-  if(FILTERS.search) trucks = trucks.filter(t=> `${t.from} ${t.to} ${t.carrierName}`.toLowerCase().includes(FILTERS.search.toLowerCase()));
+  if(FILTERS.search) trucks = trucks.filter(t=> `${t.from} ${t.via||""} ${t.to} ${t.carrierName}`.toLowerCase().includes(FILTERS.search.toLowerCase()));
 
   return `
   <h1 class="page-title">Load Board</h1>
@@ -374,7 +377,7 @@ function renderBoard(){
           </div>
           <span class="badge open">Available</span>
         </div>
-        <div class="loc-row">📍 ${t.from}${t.to?` → <b>${t.to}</b>`:""}</div>
+        <div class="loc-row">📍 ${t.from}${t.via?` → ${t.via}`:""}${t.to?` → <b>${t.to}</b>`:""}</div>
         <div class="meta">Available ${fmtDate(t.availFrom)} – ${fmtDate(t.availTo)}</div>
         ${t.notes?`<div class="notes">${t.notes}</div>`:""}
         <button class="btn" onclick='openModal("requestQuote", ${JSON.stringify(t.id)})'>Request a Quote</button>
@@ -434,6 +437,14 @@ function renderPostTruck(){
         <div>
           <label>To (where the truck is headed)</label>
           <input name="to" required list="cityList" autocomplete="off" placeholder="e.g. Edmonton, AB">
+        </div>
+      </div>
+      <div>
+        <label class="inline-check"><input type="checkbox" name="hasStop" onchange="toggleStop(this)"> Add a stop between From and To</label>
+        <div id="stopWrap" style="display:none;margin-top:10px;">
+          <label>Stop / location in between</label>
+          <input name="via" list="cityList" autocomplete="off" placeholder="e.g. Edson, AB">
+          <div class="hint">The truck will pass through here, so a load could be picked up or dropped off on the way.</div>
         </div>
       </div>
       <div>
@@ -605,7 +616,7 @@ function renderActivity(){
       const directReqs = DATA.requests.filter(r=>r.truckId===t.id);
       html += `<div class="activity-block">
         <div class="top-row">
-          <h3>${t.from}${t.to?` → ${t.to}`:""} — ${t.equipment}</h3>
+          <h3>${routeText(t)} — ${t.equipment}</h3>
           <span class="badge ${t.status==='booked'?'booked':'open'}">${t.status}</span>
         </div>
         <div class="meta">Available ${fmtDate(t.availFrom)} – ${fmtDate(t.availTo)}</div>
@@ -682,7 +693,7 @@ function renderModal(){
     <div class="overlay" onclick="closeModalIfBackground(event)">
       <div class="modal">
         <h2>Request a Quote</h2>
-        <div class="sub">${truck.carrierName} — ${truck.equipment} going ${truck.from}${truck.to?` → ${truck.to}`:""} (${fmtDate(truck.availFrom)} – ${fmtDate(truck.availTo)})</div>
+        <div class="sub">${truck.carrierName} — ${truck.equipment} going ${routeText(truck)} (${fmtDate(truck.availFrom)} – ${fmtDate(truck.availTo)})</div>
         <form class="stack" onsubmit="return handleRequestQuote(event, '${truck.id}')">
           <div>
             <label>Your Company Name</label>
@@ -754,12 +765,22 @@ function openModal(type, payload){ modal = {type, payload}; render(); }
 function closeModal(){ modal = null; render(); }
 function closeModalIfBackground(e){ if(e.target.classList.contains("overlay")) closeModal(); }
 
+// Show/hide the "stop in between" field; it's only required while the box is ticked.
+function toggleStop(cb){
+  const wrap = document.getElementById("stopWrap");
+  const input = cb.form.elements["via"];
+  wrap.style.display = cb.checked ? "block" : "none";
+  input.required = cb.checked;
+  if(cb.checked) input.focus(); else input.value = "";
+}
+
 function handlePostTruck(e){
   e.preventDefault();
   const f = e.target;
   postTruck({
     carrierName: f.elements["carrierName"].value.trim(),
     from: f.elements["from"].value.trim(),
+    via: f.elements["hasStop"].checked ? f.elements["via"].value.trim() : "",
     to: f.elements["to"].value.trim(),
     equipment: f.elements["equipment"].value,
     availFrom: f.elements["availFrom"].value,
