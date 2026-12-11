@@ -101,6 +101,34 @@
   .signup-link{background:none;border:1px solid rgba(255,255,255,0.4);color:#fff;font-size:12px;font-weight:700;padding:4px 10px;border-radius:20px;cursor:pointer;white-space:nowrap;}
   .signup-link:hover{background:rgba(255,255,255,0.12);}
   .view-only{font-size:12px;color:var(--gray);}
+  /* locations & stops */
+  .locfield{margin:0;}
+  .seg{display:flex;flex-wrap:wrap;margin:0 0 8px;}
+  .seg button{padding:6px 12px;border:1px solid var(--border);background:#fff;font:inherit;font-size:12.5px;font-weight:600;color:var(--navy);cursor:pointer;}
+  .seg button:first-child{border-radius:7px 0 0 7px;}
+  .seg button:last-child{border-radius:0 7px 7px 0;}
+  .seg button + button{border-left:none;}
+  .seg button.active{background:var(--navy);border-color:var(--navy);color:#fff;}
+  .loc-warn{color:var(--accent-dark);font-weight:600;}
+  .loc-error:empty, .loc-warn:empty{display:none;}
+  .stops-block{display:flex;flex-direction:column;gap:10px;}
+  .stops-list{display:flex;flex-direction:column;gap:10px;}
+  .stops-list:empty{display:none;}
+  .stop-row{border:1px solid var(--border);border-radius:8px;padding:12px;background:#fafbfc;display:flex;flex-direction:column;gap:10px;}
+  .stop-head{display:flex;justify-content:space-between;align-items:center;}
+  .stop-num{font-size:13px;color:var(--navy);}
+  .stop-ctrl{display:flex;gap:4px;}
+  .stop-ctrl button{width:28px;height:28px;border:1px solid var(--border);background:#fff;border-radius:6px;cursor:pointer;font-size:13px;color:var(--navy);padding:0;}
+  .stop-ctrl button.rm{color:var(--red);border-color:var(--red);}
+  .stop-ctrl button:disabled{opacity:.3;cursor:default;}
+  .stops-block .add-stop{align-self:flex-start;}
+  .link-btn{background:none;border:none;color:#1a5fa8;font:inherit;font-size:12.5px;cursor:pointer;padding:0;text-decoration:underline;}
+  .more{color:var(--gray);font-size:12.5px;}
+  .stoplist{list-style:none;margin:8px 0 0;padding:0;font-size:12.5px;color:#333;}
+  .stoplist li{padding:5px 0;border-top:1px dashed var(--border);display:flex;gap:10px;}
+  .stoplist li:first-child{border-top:none;}
+  .stop-tag{flex:0 0 150px;font-weight:700;color:var(--navy);font-size:11.5px;text-transform:uppercase;letter-spacing:.2px;}
+  .stop-note{color:var(--gray);}
   @media (max-width:760px){
     .layout{flex-direction:column;}
     nav.side{width:100%;display:flex;overflow-x:auto;padding:8px;}
@@ -132,8 +160,13 @@ const CITIES = [
   {city:"Estevan", prov:"SK"}, {city:"Moose Jaw", prov:"SK"}, {city:"Swift Current", prov:"SK"}
 ];
 
-// v3: shipper became customer and a receiver role was added. New keys so old saved browser data isn't reused.
-const STORE_KEY = "backhaulLoadBoard_data_v3";
+const MAX_STOPS = 20;
+const LOC_TYPES = [{key:"address", label:"Address / City"}, {key:"lsd", label:"LSD"}, {key:"latlong", label:"Lat / Long"}];
+const STOP_TYPES = ["Pickup", "Drop-off", "Pickup & Drop-off"];
+const LSD_ERROR = "LSD should look like 06-12-085-07W4";
+
+// v4: locations became objects and stops became a list. New data key so v3 browser data isn't reused.
+const STORE_KEY = "backhaulLoadBoard_data_v4";
 const IDENTITY_KEY = "backhaulLoadBoard_identity_v3";
 
 function uid(prefix){ return prefix + "_" + Date.now().toString(36) + Math.random().toString(36).slice(2,7); }
@@ -141,25 +174,61 @@ function todayPlus(days){ const d=new Date(); d.setDate(d.getDate()+days); retur
 function fmtDate(s){ if(!s) return "—"; const d=new Date(s+"T00:00:00"); return d.toLocaleDateString("en-CA",{month:"short",day:"numeric",year:"numeric"}); }
 
 function seedData(){
+  const A = text => ({type:"address", text, lat:null, lng:null});
+  const L = text => ({type:"lsd", text, lat:null, lng:null});
   const trucks = [
-    {id:uid("trk"), carrierName:"Northline Freight Ltd.", equipment:"Dry Van", from:"Calgary, AB", to:"Edmonton, AB", availFrom:todayPlus(1), availTo:todayPlus(4), notes:"53' dry van, tandem drive, air-ride. Prefer loads heading north or west.", status:"available"},
-    {id:uid("trk"), carrierName:"Prairie Sky Transport", equipment:"Flatbed", from:"Regina, SK", to:"Calgary, AB", availFrom:todayPlus(2), availTo:todayPlus(5), notes:"48' flatbed w/ tarps &amp; chains. Steel or lumber experience.", status:"available"},
-    {id:uid("trk"), carrierName:"Rocky Mountain Hauling", equipment:"Hot Shot", from:"Vancouver, BC", to:"Kamloops, BC", availFrom:todayPlus(1), availTo:todayPlus(3), notes:"1-ton dually with 40' gooseneck deck. Time-critical and expedited loads.", status:"available"},
-    {id:uid("trk"), carrierName:"Boreal Carriers Inc.", equipment:"Winch Truck", from:"Fort McMurray, AB", to:"Edmonton, AB", availFrom:todayPlus(3), availTo:todayPlus(6), notes:"Tandem winch truck, oilfield route experience, can move rig mats and equipment.", status:"available"},
-    {id:uid("trk"), carrierName:"Peace Region Logistics", equipment:"Step Deck", from:"Grande Prairie, AB", to:"Red Deer, AB", availFrom:todayPlus(2), availTo:todayPlus(4), notes:"Step deck, ramps on board, can haul equipment/machinery.", status:"available"},
-    {id:uid("trk"), carrierName:"Saskatoon Picker Services", equipment:"Picker", from:"Saskatoon, SK", to:"Regina, SK", availFrom:todayPlus(1), availTo:todayPlus(2), notes:"Boom/picker truck, self-loading and unloading, operator included.", status:"available"},
-    {id:uid("trk"), carrierName:"Fraser Valley Freight", equipment:"Dry Van", from:"Kamloops, BC", to:"Calgary, AB", availFrom:todayPlus(4), availTo:todayPlus(7), notes:"53' van, willing to run any Western Canada lane.", status:"available"},
+    {id:uid("trk"), carrierName:"Northline Freight Ltd.", equipment:"Dry Van", from:A("Calgary, AB"), stops:[], to:A("Edmonton, AB"), availFrom:todayPlus(1), availTo:todayPlus(4), notes:"53' dry van, tandem drive, air-ride. Prefer loads heading north or west.", status:"available"},
+    {id:uid("trk"), carrierName:"Prairie Sky Transport", equipment:"Flatbed", from:A("Regina, SK"), stops:[], to:A("Calgary, AB"), availFrom:todayPlus(2), availTo:todayPlus(5), notes:"48' flatbed w/ tarps &amp; chains. Steel or lumber experience.", status:"available"},
+    {id:uid("trk"), carrierName:"Rocky Mountain Hauling", equipment:"Hot Shot", from:A("Vancouver, BC"), stops:[], to:A("Kamloops, BC"), availFrom:todayPlus(1), availTo:todayPlus(3), notes:"1-ton dually with 40' gooseneck deck. Time-critical and expedited loads.", status:"available"},
+    {id:uid("trk"), carrierName:"Boreal Carriers Inc.", equipment:"Winch Truck", from:A("Fort McMurray, AB"), stops:[], to:A("Edmonton, AB"), availFrom:todayPlus(3), availTo:todayPlus(6), notes:"Tandem winch truck, oilfield route experience, can move rig mats and equipment.", status:"available"},
+    {id:uid("trk"), carrierName:"Peace Region Logistics", equipment:"Step Deck", from:A("Grande Prairie, AB"), stops:[], to:A("Red Deer, AB"), availFrom:todayPlus(2), availTo:todayPlus(4), notes:"Step deck, ramps on board, can haul equipment/machinery.", status:"available"},
+    {id:uid("trk"), carrierName:"Saskatoon Picker Services", equipment:"Picker", from:A("Saskatoon, SK"), stops:[], to:A("Regina, SK"), availFrom:todayPlus(1), availTo:todayPlus(2), notes:"Boom/picker truck, self-loading and unloading, operator included.", status:"available"},
+    {id:uid("trk"), carrierName:"Fraser Valley Freight", equipment:"Dry Van", from:A("Kamloops, BC"), stops:[], to:A("Calgary, AB"), availFrom:todayPlus(4), availTo:todayPlus(7), notes:"53' van, willing to run any Western Canada lane.", status:"available"},
+    {id:uid("trk"), carrierName:"Wood Buffalo Oilfield Trucking", equipment:"Winch Truck", from:L("06-12-085-07W4"), stops:[{location:A("Fort McMurray, AB"), note:"Can pick up or drop off at the Fort McMurray yard"}], to:A("Edmonton, AB"), availFrom:todayPlus(2), availTo:todayPlus(5), notes:"Leaving a lease site north of Fort McMurray, empty back to Edmonton.", status:"available"},
   ];
 
   const openRequests = [
-    {id:uid("req"), type:"open", customerName:"Alta Building Supply", pickup:"Edmonton, AB", delivery:"Fort McMurray, AB", pickupDate:todayPlus(3), equipment:"Dry Van", weight:"18,000 lbs", notes:"Palletized building materials, dock-to-dock, tailgate not required.", status:"open"},
-    {id:uid("req"), type:"open", customerName:"Western Ag Co-op", pickup:"Regina, SK", delivery:"Calgary, AB", pickupDate:todayPlus(4), equipment:"Flatbed", weight:"32,000 lbs", notes:"Bagged seed on pallets, tarp required.", status:"open"},
-    {id:uid("req"), type:"open", customerName:"Coastal Building Products", pickup:"Vancouver, BC", delivery:"Kelowna, BC", pickupDate:todayPlus(2), equipment:"Hot Shot", weight:"6,000 lbs", notes:"Time-sensitive fixtures for a job site, needs to arrive same day.", status:"open"},
-    {id:uid("req"), type:"open", customerName:"Cenovus Energy", pickupCompany:"Pacesetter Rentals", receiverName:"Cenovus – Christina Lake", pickup:"Edmonton, AB", delivery:"Fort McMurray, AB", pickupDate:todayPlus(3), equipment:"Winch Truck", weight:"12,000 lbs", notes:"Rental equipment picked up from Pacesetter, delivered to the Christina Lake site. Site orientation required.", status:"open"},
+    {id:uid("req"), type:"open", customerName:"Alta Building Supply", pickup:A("Edmonton, AB"), stops:[], delivery:A("Fort McMurray, AB"), pickupDate:todayPlus(3), equipment:"Dry Van", weight:"18,000 lbs", notes:"Palletized building materials, dock-to-dock, tailgate not required.", status:"open"},
+    {id:uid("req"), type:"open", customerName:"Western Ag Co-op", pickup:A("Regina, SK"), stops:[], delivery:A("Calgary, AB"), pickupDate:todayPlus(4), equipment:"Flatbed", weight:"32,000 lbs", notes:"Bagged seed on pallets, tarp required.", status:"open"},
+    {id:uid("req"), type:"open", customerName:"Coastal Building Products", pickup:A("Vancouver, BC"), stops:[], delivery:A("Kelowna, BC"), pickupDate:todayPlus(2), equipment:"Hot Shot", weight:"6,000 lbs", notes:"Time-sensitive fixtures for a job site, needs to arrive same day.", status:"open"},
+    {id:uid("req"), type:"open", customerName:"Cenovus Energy", pickupCompany:"Pacesetter Rentals", receiverName:"Cenovus – Christina Lake", pickup:A("Edmonton, AB"), stops:[], delivery:A("Fort McMurray, AB"), pickupDate:todayPlus(3), equipment:"Winch Truck", weight:"12,000 lbs", notes:"Rental equipment picked up from Pacesetter, delivered to the Christina Lake site. Site orientation required.", status:"open"},
+    {id:uid("req"), type:"open", customerName:"Ridgeline Energy Services", pickupCompany:"", receiverName:"Ridgeline Energy Services", pickup:A("10725 178 St NW, Edmonton, AB"),
+      stops:[
+        {location:A("Nisku Yard, 1502 8 St, Nisku, AB"), stopType:"Pickup & Drop-off", note:"swap fishing tools"},
+        {location:L("02-14-068-12W4"), stopType:"Drop-off", note:"drop 2 sub baskets"},
+        {location:L("11-09-079-09W4"), stopType:"Pickup", note:"pick up returned lubricator"},
+        {location:L("06-12-085-07W4"), stopType:"Drop-off", note:"drop BOP stack"}
+      ],
+      delivery:L("14-30-092-06W4"), pickupDate:todayPlus(4), equipment:"Winch Truck", weight:"22,000 lbs", notes:"Downhole tool run across several lease sites. Site orientation required at each LSD.", status:"open"},
   ];
 
   const bids = [];
   saveData({trucks, requests: openRequests, bids, accounts: []});
+}
+
+// Turn an old string location (or anything else) into the location object shape.
+function toLoc(v){
+  if(v && typeof v === "object" && v.type){
+    return {type:v.type, text:v.text||"", lat: v.lat==null?null:v.lat, lng: v.lng==null?null:v.lng};
+  }
+  return {type:"address", text: v ? String(v) : "", lat:null, lng:null};
+}
+
+// Bring any older record up to the current shape: object locations, a stops list, no `via`.
+function migrateData(d){
+  d.trucks.forEach(t=>{
+    if(t.from === undefined){ t.from = t.city ? `${t.city}, ${t.prov}` : ""; t.to = t.to || ""; }
+    t.from = toLoc(t.from); t.to = toLoc(t.to);
+    t.stops = (Array.isArray(t.stops) ? t.stops : []).map(st=>({location:toLoc(st.location), note:st.note||""}));
+    if(t.via) t.stops.unshift({location:toLoc(t.via), note:""});
+    delete t.via;
+  });
+  d.requests.forEach(r=>{
+    r.pickup = toLoc(r.pickup); r.delivery = toLoc(r.delivery);
+    r.stops = (Array.isArray(r.stops) ? r.stops : []).map(st=>({location:toLoc(st.location), stopType:st.stopType||"Drop-off", note:st.note||""}));
+    if(r.via) r.stops.unshift({location:toLoc(r.via), stopType:"Drop-off", note:""});
+    delete r.via;
+  });
 }
 
 function loadData(){
@@ -168,10 +237,7 @@ function loadData(){
   try{
     const d = JSON.parse(raw);
     if(!Array.isArray(d.accounts)) d.accounts = [];
-    // Older postings stored a single city/prov; convert to from/to.
-    d.trucks.forEach(t=>{
-      if(t.from === undefined){ t.from = t.city ? `${t.city}, ${t.prov}` : ""; t.to = t.to || ""; }
-    });
+    migrateData(d);
     return d;
   }catch(e){ seedData(); return loadData(); }
 }
@@ -193,7 +259,14 @@ let SIGNUP_ROLE = IDENTITY.role; // which sign-up tab is showing
 let modal = null; // {type, payload}
 let toastMsg = null;
 
-function setToast(msg){ toastMsg = msg; render(); setTimeout(()=>{ toastMsg=null; render(); }, 2600); }
+// The toast is removed straight from the DOM when it expires. Calling render() here would rebuild the page
+// and wipe whatever the user has typed into a form in the meantime.
+let toastTimer = null;
+function setToast(msg){
+  toastMsg = msg; render();
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(()=>{ toastMsg = null; const el = document.querySelector(".toast"); if(el) el.remove(); }, 2600);
+}
 
 // ---------------- Derived helpers ----------------
 function myCarrierTrucks(){ return DATA.trucks.filter(t => t.carrierName === IDENTITY.companyName); }
@@ -210,7 +283,7 @@ function directRequestsForMyTrucks(){
 function postTruck(form){
   DATA.trucks.push({
     id: uid("trk"), carrierName: form.carrierName, equipment: form.equipment,
-    from: form.from, via: form.via || "", to: form.to, availFrom: form.availFrom, availTo: form.availTo,
+    from: form.from, stops: form.stops || [], to: form.to, availFrom: form.availFrom, availTo: form.availTo,
     notes: form.notes || "", status: "available"
   });
   saveData(DATA);
@@ -223,7 +296,7 @@ function postLoadRequest(form){
   DATA.requests.push({
     id: uid("req"), type:"open", customerName: form.customerName,
     pickupCompany: form.pickupCompany || "", receiverName: form.receiverName || form.customerName, pickup: form.pickup,
-    via: form.via || "", delivery: form.delivery, pickupDate: form.pickupDate, equipment: form.equipment,
+    stops: form.stops || [], delivery: form.delivery, pickupDate: form.pickupDate, equipment: form.equipment,
     weight: form.weight || "", notes: form.notes || "", status:"open"
   });
   saveData(DATA);
@@ -236,7 +309,7 @@ function requestQuoteOnTruck(truck, form){
   DATA.requests.push({
     id: uid("req"), type:"direct", truckId: truck.id, customerName: form.customerName,
     pickupCompany: form.pickupCompany || "", receiverName: form.receiverName || form.customerName,
-    pickup: truck.from, delivery: form.delivery, pickupDate: form.pickupDate,
+    pickup: {...truck.from}, stops: form.stops || [], delivery: form.delivery, pickupDate: form.pickupDate,
     equipment: truck.equipment, weight: form.weight || "", notes: form.notes || "", status:"open"
   });
   saveData(DATA);
@@ -351,10 +424,209 @@ function renderNav(){
 
 function escapeAttr(s){ return (s||"").replace(/"/g,'&quot;'); }
 
-// "From → Stop → To", skipping any part that's empty
-function routeText(t){ return [t.from, t.via, t.to].filter(Boolean).join(" → "); }
-// Same idea for a load request: "Pickup → Stop → Delivery"
-function loadRoute(r){ return [r.pickup, r.via, r.delivery].filter(Boolean).join(" → "); }
+// ---------------- Locations & stops ----------------
+// A location is {type:"address"|"lsd"|"latlong", text, lat, lng}. `text` is always a display string.
+function formatLocation(loc){
+  if(!loc) return "";
+  if(typeof loc === "string") return loc;
+  return loc.type === "lsd" ? `LSD ${loc.text}` : (loc.text || "");
+}
+
+// Parse a Alberta/Sask DLS legal land location. Accepts an optional "LSD " prefix, spaces or dashes,
+// and an optional trailing M. Returns "06-12-085-07W4" or null if it isn't valid.
+function parseLSD(input){
+  const m = String(input||"").trim().match(/^(?:LSD\s*)?(\d{1,2})[\s-]+(\d{1,2})[\s-]+(\d{1,3})[\s-]+(\d{1,2})[\s-]*W\s*(\d)\s*M?$/i);
+  if(!m) return null;
+  const [lsd, sec, twp, rge, mer] = m.slice(1).map(Number);
+  if(lsd<1 || lsd>16 || sec<1 || sec>36 || twp<1 || twp>126 || rge<1 || rge>34 || mer<1 || mer>6) return null;
+  const p = (n, w) => String(n).padStart(w, "0");
+  return `${p(lsd,2)}-${p(sec,2)}-${p(twp,3)}-${p(rge,2)}W${mer}`;
+}
+
+// Everything in a route as plain text, e.g. "Calgary, AB → Red Deer, AB → Edmonton, AB"
+function routeText(t){ return [t.from, ...(t.stops||[]).map(s=>s.location), t.to].map(formatLocation).filter(Boolean).join(" → "); }
+function loadRoute(r){ return [r.pickup, ...(r.stops||[]).map(s=>s.location), r.delivery].map(formatLocation).filter(Boolean).join(" → "); }
+// Just the two ends, used as a heading above a stop list
+function endsText(start, end){ return [start, end].map(formatLocation).filter(Boolean).join(" → "); }
+function stopsNote(r){ const n = (r.stops||[]).length; return n ? ` (${n} stop${n===1?"":"s"})` : ""; }
+
+// Route for a card. With more than 2 stops it collapses to "Start → Stop 1 → … → End (+N more stops)".
+function routeHtml(start, stops, end, ref){
+  const L = loc => esc(formatLocation(loc));
+  const endH = `<b>${L(end)}</b>`;
+  if(stops.length > 2){
+    return `${[L(start), L(stops[0].location), "…", endH].join(" → ")} <span class="more">(+${stops.length-1} more stops)</span> `
+         + `<button type="button" class="link-btn" onclick='openModal("viewStops", ${JSON.stringify(ref)})'>View all stops</button>`;
+  }
+  return [L(start), ...stops.map(s=>L(s.location)), endH].join(" → ");
+}
+
+// Numbered list of every stop, with type and note. Empty when there are no stops.
+function stopListHtml(start, stops, end){
+  if(!stops.length) return "";
+  const li = (tag, loc, note) => `<li><span class="stop-tag">${esc(tag)}</span><span>${esc(formatLocation(loc))}${note?` <span class="stop-note">— ${esc(note)}</span>`:""}</span></li>`;
+  return `<ol class="stoplist">${li("Start", start)}${stops.map((st,i)=>li(`Stop ${i+1}${st.stopType?` · ${st.stopType}`:""}`, st.location, st.note)).join("")}${li("End", end)}</ol>`;
+}
+
+// ---- form pieces. Add/remove/reorder happen by direct DOM manipulation (never render(), which would wipe typed values).
+// One location input: a type picker plus the matching input(s). `initial` optionally prefills it.
+function locationField(key, label, required = true, initial = null){
+  const type = (initial && initial.type) || "address";
+  const v = initial || {};
+  const req = t => (required && type === t) ? " required" : "";
+  const show = t => type === t ? "" : ' style="display:none"';
+  return `
+  <div class="locfield" data-key="${key}" data-type="${type}" data-required="${required?1:0}">
+    <label>${label}</label>
+    <div class="seg">
+      ${LOC_TYPES.map(t=>`<button type="button" class="${t.key===type?"active":""}" data-type="${t.key}" onclick="setLocType(this)">${t.label}</button>`).join("")}
+    </div>
+    <div class="loc-panel" data-panel="address"${show("address")}>
+      <input data-role="text" list="cityList" autocomplete="off" placeholder="e.g. 10725 178 St NW, Edmonton, AB" value="${escapeAttr(type==="address"?v.text:"")}"${req("address")}>
+    </div>
+    <div class="loc-panel" data-panel="lsd"${show("lsd")}>
+      <input data-role="lsd" autocomplete="off" placeholder="e.g. 06-12-085-07W4" value="${escapeAttr(type==="lsd"?v.text:"")}"${req("lsd")}>
+    </div>
+    <div class="loc-panel" data-panel="latlong"${show("latlong")}>
+      <div class="row2">
+        <div><input data-role="lat" type="number" step="any" placeholder="Latitude, e.g. 53.5461" value="${type==="latlong"&&v.lat!=null?v.lat:""}"${req("latlong")}></div>
+        <div><input data-role="lng" type="number" step="any" placeholder="Longitude, e.g. -113.4938" value="${type==="latlong"&&v.lng!=null?v.lng:""}"${req("latlong")} oninput="checkLng(this)"></div>
+      </div>
+      <div class="hint loc-warn"></div>
+    </div>
+    <div class="form-error loc-error"></div>
+  </div>`;
+}
+
+function setLocType(btn){
+  const wrap = btn.closest(".locfield"), type = btn.dataset.type;
+  wrap.dataset.type = type;
+  wrap.querySelectorAll(".seg button").forEach(b=>b.classList.toggle("active", b===btn));
+  wrap.querySelectorAll(".loc-panel").forEach(p=>{
+    const on = p.dataset.panel === type;
+    p.style.display = on ? "" : "none";
+    p.querySelectorAll("input").forEach(i=>{ i.required = on && wrap.dataset.required === "1"; });
+  });
+  wrap.querySelector(".loc-error").textContent = "";
+  const first = wrap.querySelector(`.loc-panel[data-panel="${type}"] input`);
+  if(first) first.focus();
+}
+
+// Warning only, never blocks: Western Canada longitudes are negative.
+function checkLng(input){
+  const warn = input.closest(".locfield").querySelector(".loc-warn");
+  warn.textContent = parseFloat(input.value) > 0 ? "Western Canada longitudes are negative (e.g. -113.49)" : "";
+}
+
+// Read one locfield. Returns a location object, or null (and shows an inline error and records it in `bad`).
+function readLoc(wrap, bad){
+  const type = wrap.dataset.type, required = wrap.dataset.required === "1";
+  const errEl = wrap.querySelector(".loc-error");
+  const get = role => wrap.querySelector(`[data-role="${role}"]`);
+  const fail = (msg, el) => { errEl.textContent = msg; bad.push(el || wrap); return null; };
+  errEl.textContent = "";
+
+  if(type === "address"){
+    const text = get("text").value.trim();
+    if(!text) return required ? fail("Enter a location.", get("text")) : null;
+    return {type:"address", text, lat:null, lng:null};
+  }
+  if(type === "lsd"){
+    const raw = get("lsd").value.trim();
+    if(!raw && !required) return null;
+    const norm = parseLSD(raw);
+    return norm ? {type:"lsd", text:norm, lat:null, lng:null} : fail(LSD_ERROR, get("lsd"));
+  }
+  const latS = get("lat").value.trim(), lngS = get("lng").value.trim();
+  if(!latS && !lngS && !required) return null;
+  const lat = Number(latS), lng = Number(lngS);
+  if(!latS || !Number.isFinite(lat)) return fail("Enter a latitude between -90 and 90.", get("lat"));
+  if(lat < -90 || lat > 90) return fail("Latitude must be between -90 and 90.", get("lat"));
+  if(!lngS || !Number.isFinite(lng)) return fail("Enter a longitude between -180 and 180.", get("lng"));
+  if(lng < -180 || lng > 180) return fail("Longitude must be between -180 and 180.", get("lng"));
+  return {type:"latlong", text:`${lat.toFixed(4)}, ${lng.toFixed(4)}`, lat, lng};
+}
+
+// ---- stops list. kind: "truck" (pass-through, no stop type), "load" or "quote" (with a stop type)
+let STOP_SEQ = 0;
+function stopRowHTML(kind){
+  const n = ++STOP_SEQ;
+  const defType = kind === "quote" ? "Drop-off" : "Pickup";
+  return `
+  <div class="stop-row">
+    <div class="stop-head">
+      <b class="stop-num"></b>
+      <span class="stop-ctrl">
+        <button type="button" class="mv-up" title="Move up" onclick="moveStop(this,-1)">↑</button>
+        <button type="button" class="mv-down" title="Move down" onclick="moveStop(this,1)">↓</button>
+        <button type="button" class="rm" title="Remove stop" onclick="removeStop(this)">✕</button>
+      </span>
+    </div>
+    ${locationField("stop"+n, "Location", true)}
+    ${kind === "truck" ? "" : `<div><label>Stop type</label><select data-role="stopType">${STOP_TYPES.map(t=>`<option value="${esc(t)}" ${t===defType?"selected":""}>${esc(t)}</option>`).join("")}</select></div>`}
+    <div><label>Note (optional)</label><input data-role="note" maxlength="80" placeholder="e.g. drop 2 sub baskets"></div>
+  </div>`;
+}
+
+function stopsBlock(kind){
+  const hints = {
+    truck: "Places the truck passes through where a load could be picked up or dropped off.",
+    load: "Add a stop for each extra pickup or drop-off between the first pickup and the final delivery."
+  };
+  return `
+  <div class="stops-block" data-kind="${kind}">
+    <div class="stops-list"></div>
+    ${hints[kind] ? `<div class="hint">${hints[kind]}</div>` : ""}
+    <button type="button" class="btn small ghost add-stop" onclick="addStop(this)">${kind==="quote" ? "+ Add drop-off" : "+ Add stop"}</button>
+  </div>`;
+}
+
+// Renumber rows, enable/disable the arrows, and hide "+ Add stop" at the limit.
+function refreshStops(block){
+  const rows = [...block.querySelectorAll(".stops-list > .stop-row")];
+  rows.forEach((row, i)=>{
+    row.querySelector(".stop-num").textContent = `Stop ${i+1}`;
+    row.querySelector(".mv-up").disabled = i === 0;
+    row.querySelector(".mv-down").disabled = i === rows.length - 1;
+  });
+  block.querySelector(".add-stop").style.display = rows.length >= MAX_STOPS ? "none" : "";
+}
+
+function addStop(btn){
+  const block = btn.closest(".stops-block"), list = block.querySelector(".stops-list");
+  if(list.children.length >= MAX_STOPS) return;
+  list.insertAdjacentHTML("beforeend", stopRowHTML(block.dataset.kind));
+  refreshStops(block);
+  const first = list.lastElementChild.querySelector("input"); if(first) first.focus();
+}
+
+function removeStop(btn){
+  const row = btn.closest(".stop-row"), block = row.closest(".stops-block");
+  row.remove(); refreshStops(block);
+}
+
+function moveStop(btn, dir){
+  const row = btn.closest(".stop-row"), block = row.closest(".stops-block");
+  const other = dir < 0 ? row.previousElementSibling : row.nextElementSibling;
+  if(!other) return;
+  if(dir < 0) row.parentNode.insertBefore(row, other); else row.parentNode.insertBefore(other, row);
+  refreshStops(block);
+}
+
+function readStops(block, bad){
+  return [...block.querySelectorAll(".stops-list > .stop-row")].map(row=>{
+    const st = row.querySelector('[data-role="stopType"]');
+    const out = { location: readLoc(row.querySelector(".locfield"), bad), note: row.querySelector('[data-role="note"]').value.trim() };
+    if(st) out.stopType = st.value;
+    return out;
+  });
+}
+
+function focusFirstBad(bad){
+  const el = bad[0]; if(!el) return;
+  el.scrollIntoView({block:"center", behavior:"smooth"});
+  if(typeof el.focus === "function" && el.tagName !== "DIV") el.focus({preventScroll:true});
+}
 
 function sameName(a, b){ return (a||"").trim().toLowerCase() === (b||"").trim().toLowerCase(); }
 function esc(s){ return String(s==null?"":s).replace(/[&<>"']/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
@@ -381,7 +653,14 @@ const VIEW_ONLY_NOTE = `<span class="view-only">Receivers can view only</span>`;
 function renderBoard(){
   let trucks = DATA.trucks.filter(t=>t.status==="available");
   if(FILTERS.equipment) trucks = trucks.filter(t=>t.equipment===FILTERS.equipment);
-  if(FILTERS.search) trucks = trucks.filter(t=> `${t.from} ${t.via||""} ${t.to} ${t.carrierName}`.toLowerCase().includes(FILTERS.search.toLowerCase()));
+  if(FILTERS.search){
+    // Match the carrier and every location (start, stops, end), including LSD text. A typed LSD also matches in its normalized form.
+    const q = FILTERS.search.trim().toLowerCase(), qLsd = (parseLSD(FILTERS.search) || "").toLowerCase();
+    trucks = trucks.filter(t=>{
+      const hay = [t.carrierName, formatLocation(t.from), ...t.stops.map(s=>formatLocation(s.location)), formatLocation(t.to)].join(" ").toLowerCase();
+      return hay.includes(q) || (qLsd && hay.includes(qLsd));
+    });
+  }
 
   return `
   <h1 class="page-title">Load Board</h1>
@@ -402,7 +681,7 @@ function renderBoard(){
       </select>
     </div>
     <div class="field"><label>Search location / carrier</label>
-      <input type="text" placeholder="e.g. Calgary" value="${escapeAttr(FILTERS.search)}" oninput="setFilter('search', this.value)">
+      <input type="text" id="searchInput" placeholder="e.g. Calgary or 07W4" value="${escapeAttr(FILTERS.search)}" oninput="setFilter('search', this.value)">
     </div>
     <button class="clear" onclick="clearFilters()">Clear filters</button>
   </div>
@@ -418,7 +697,7 @@ function renderBoard(){
           </div>
           <span class="badge open">Available</span>
         </div>
-        <div class="loc-row">📍 ${t.from}${t.via?` → ${t.via}`:""}${t.to?` → <b>${t.to}</b>`:""}</div>
+        <div class="loc-row">📍 ${routeHtml(t.from, t.stops, t.to, {kind:"truck", id:t.id})}</div>
         <div class="meta">Available ${fmtDate(t.availFrom)} – ${fmtDate(t.availTo)}</div>
         ${t.notes?`<div class="notes">${t.notes}</div>`:""}
         ${IDENTITY.role==="receiver" ? VIEW_ONLY_NOTE : `<button class="btn" onclick='openModal("requestQuote", ${JSON.stringify(t.id)})'>Request a Quote</button>`}
@@ -447,7 +726,7 @@ function renderRequests(){
           </div>
           ${statusBadge(r)}
         </div>
-        <div class="loc-row">${r.pickup}${r.via?` → ${r.via}`:""} → <b>${r.delivery}</b></div>
+        <div class="loc-row">${routeHtml(r.pickup, r.stops, r.delivery, {kind:"request", id:r.id})}</div>
         ${partiesLine(r)?`<div class="meta" style="margin-bottom:4px;">${partiesLine(r)}</div>`:""}
         <div class="meta">Pickup ${fmtDate(r.pickupDate)}${r.weight?` · ${r.weight}`:""} · ${bids.length} bid${bids.length===1?"":"s"}</div>
         ${r.notes?`<div class="notes">${r.notes}</div>`:""}
@@ -467,31 +746,15 @@ function renderPostTruck(){
   return `
   <h1 class="page-title">Post Truck Availability</h1>
   <p class="page-sub">Let customers know where your empty truck is leaving from, where it's headed, and when — so they can send you a backhaul request.</p>
-  <datalist id="cityList">${CITIES.map(c=>`<option value="${c.city}, ${c.prov}"></option>`).join("")}</datalist>
   <div class="form-card">
     <form class="stack" onsubmit="return handlePostTruck(event)">
       <div>
         <label>Carrier / Company Name</label>
         <input name="carrierName" required value="${escapeAttr(IDENTITY.role==='carrier'?IDENTITY.companyName:'')}" placeholder="e.g. Northline Freight Ltd.">
       </div>
-      <div class="row2">
-        <div>
-          <label>From (where the truck is leaving)</label>
-          <input name="from" required list="cityList" autocomplete="off" placeholder="e.g. Fort McMurray, AB">
-        </div>
-        <div>
-          <label>To (where the truck is headed)</label>
-          <input name="to" required list="cityList" autocomplete="off" placeholder="e.g. Edmonton, AB">
-        </div>
-      </div>
-      <div>
-        <label class="inline-check"><input type="checkbox" name="hasStop" onchange="toggleStop(this)"> Add a stop between From and To</label>
-        <div id="stopWrap" style="display:none;margin-top:10px;">
-          <label>Stop / location in between</label>
-          <input name="via" list="cityList" autocomplete="off" placeholder="e.g. Edson, AB">
-          <div class="hint">The truck will pass through here, so a load could be picked up or dropped off on the way.</div>
-        </div>
-      </div>
+      ${locationField("from", "From (where the truck is leaving)", true)}
+      ${stopsBlock("truck")}
+      ${locationField("to", "To (where the truck is headed)", true)}
       <div>
         <label>Equipment Type</label>
         <select name="equipment">${EQUIPMENT_TYPES.map(e=>`<option value="${e}">${e}</option>`).join("")}</select>
@@ -535,24 +798,9 @@ function renderPostLoad(){
         <input name="receiverName" placeholder="e.g. Cenovus – Christina Lake">
         <div class="hint">Leave blank if the customer is also receiving it</div>
       </div>
-      <div class="row2">
-        <div>
-          <label>Pickup Location</label>
-          <input name="pickup" required placeholder="e.g. Edmonton, AB">
-        </div>
-        <div>
-          <label>Delivery Location</label>
-          <input name="delivery" required placeholder="e.g. Fort McMurray, AB">
-        </div>
-      </div>
-      <div>
-        <label class="inline-check"><input type="checkbox" name="hasStop" onchange="toggleStop(this)"> Add a stop between Pickup and Delivery</label>
-        <div id="stopWrap" style="display:none;margin-top:10px;">
-          <label>Stop / drop-off in between</label>
-          <input name="via" autocomplete="off" placeholder="e.g. Edson, AB">
-          <div class="hint">The truck will stop here on the way, for example to drop off part of the load.</div>
-        </div>
-      </div>
+      ${locationField("pickup", "Pickup Location", true)}
+      ${stopsBlock("load")}
+      ${locationField("delivery", "Delivery Location", true)}
       <div class="row2">
         <div>
           <label>Pickup Date</label>
@@ -696,11 +944,12 @@ function renderActivity(){
       incoming.forEach(r=>{
         html += `<div class="activity-block">
           <div class="top-row">
-            <h3>${loadRoute(r)}</h3>
+            <h3>${esc(endsText(r.pickup, r.delivery))}</h3>
             ${statusBadge(r)}
           </div>
           <div class="meta">Pickup ${fmtDate(r.pickupDate)} · Customer: ${esc(r.customerName)}</div>
-          ${(r.status==="booked" && !r.received) ? `<button class="btn small" onclick='markReceived(${JSON.stringify(r.id)})'>Mark as Received</button>` : ""}
+          ${stopListHtml(r.pickup, r.stops, r.delivery)}
+          ${(r.status==="booked" && !r.received) ? `<button class="btn small" style="margin-top:10px;" onclick='markReceived(${JSON.stringify(r.id)})'>Mark as Received</button>` : ""}
         </div>`;
       });
     }
@@ -714,18 +963,20 @@ function renderActivity(){
       const directReqs = DATA.requests.filter(r=>r.truckId===t.id);
       html += `<div class="activity-block">
         <div class="top-row">
-          <h3>${routeText(t)} — ${t.equipment}</h3>
+          <h3>${esc(endsText(t.from, t.to))} — ${t.equipment}</h3>
           <span class="badge ${t.status==='booked'?'booked':'open'}">${t.status}</span>
         </div>
         <div class="meta">Available ${fmtDate(t.availFrom)} – ${fmtDate(t.availTo)}</div>
+        ${stopListHtml(t.from, t.stops, t.to)}
         ${directReqs.length===0 ? `<p style="font-size:13px;color:var(--gray);margin:8px 0 0;">No quote requests yet on this truck.</p>` :
           directReqs.map(r=>`
             <div class="bid-row" style="flex-direction:column;align-items:stretch;gap:6px;">
               <div style="display:flex;justify-content:space-between;">
-                <span><b>${r.customerName}</b> — ${loadRoute(r)} (${fmtDate(r.pickupDate)})</span>
+                <span><b>${r.customerName}</b> — ${esc(endsText(r.pickup, r.delivery))} (${fmtDate(r.pickupDate)})</span>
                 ${statusBadge(r)}
               </div>
               ${partiesLine(r)?`<div class="meta" style="margin:0;">${partiesLine(r)}</div>`:""}
+              ${stopListHtml(r.pickup, r.stops, r.delivery)}
               ${(r.status!=='booked' && !r.received) ? (isReceiver ? VIEW_ONLY_NOTE : `<button class="btn small secondary" style="align-self:flex-start;" onclick='openModal("submitBid", ${JSON.stringify(r.id)})'>Submit a Bid</button>`) : ""}
             </div>
           `).join("")}
@@ -742,7 +993,7 @@ function renderActivity(){
       const req = DATA.requests.find(r=>r.id===b.requestId);
       if(!req) return;
       html += `<div class="bid-row">
-        <span>${req.customerName}: ${loadRoute(req)} —<span class="price">$${b.price}</span></span>
+        <span>${req.customerName}: ${esc(endsText(req.pickup, req.delivery))}${esc(stopsNote(req))} —<span class="price">$${b.price}</span></span>
         <span class="badge ${b.status}">${b.status}</span>
       </div>`;
     });
@@ -757,11 +1008,12 @@ function renderActivity(){
       const reqBids = bidsForRequest(r.id);
       html += `<div class="activity-block">
         <div class="top-row">
-          <h3>${loadRoute(r)}</h3>
+          <h3>${esc(endsText(r.pickup, r.delivery))}</h3>
           ${statusBadge(r)}
         </div>
         ${partiesLine(r)?`<div class="meta" style="margin-bottom:4px;">${partiesLine(r)}</div>`:""}
         <div class="meta">Pickup ${fmtDate(r.pickupDate)} · ${r.equipment}${r.weight?` · ${r.weight}`:""}</div>
+        ${stopListHtml(r.pickup, r.stops, r.delivery)}
         ${reqBids.length===0 ? `<p style="font-size:13px;color:var(--gray);margin:8px 0 0;">No bids received yet.</p>` :
           reqBids.map(b=>`
             <div class="bid-row">
@@ -793,7 +1045,7 @@ function renderModal(){
     <div class="overlay" onclick="closeModalIfBackground(event)">
       <div class="modal">
         <h2>Request a Quote</h2>
-        <div class="sub">${truck.carrierName} — ${truck.equipment} going ${routeText(truck)} (${fmtDate(truck.availFrom)} – ${fmtDate(truck.availTo)})</div>
+        <div class="sub">${truck.carrierName} — ${truck.equipment} going ${esc(routeText(truck))} (${fmtDate(truck.availFrom)} – ${fmtDate(truck.availTo)})</div>
         <form class="stack" onsubmit="return handleRequestQuote(event, '${truck.id}')">
           <div>
             <label>Customer / Company Name (who's paying)</label>
@@ -808,10 +1060,8 @@ function renderModal(){
             <input name="receiverName" placeholder="e.g. Cenovus – Christina Lake">
             <div class="hint">Leave blank if the customer is also receiving it</div>
           </div>
-          <div>
-            <label>Delivery Location</label>
-            <input name="delivery" required value="${escapeAttr(truck.to||'')}" placeholder="Where does this load need to go?">
-          </div>
+          ${stopsBlock("quote")}
+          ${locationField("delivery", "Delivery Location", true, truck.to)}
           <div>
             <label>Pickup Date</label>
             <input type="date" name="pickupDate" required value="${truck.availFrom}">
@@ -839,7 +1089,7 @@ function renderModal(){
     <div class="overlay" onclick="closeModalIfBackground(event)">
       <div class="modal">
         <h2>Submit a Bid</h2>
-        <div class="sub">${req.customerName}: ${loadRoute(req)} · pickup ${fmtDate(req.pickupDate)} · ${req.equipment}${partiesLine(req)?`<div style="margin-top:4px;">${partiesLine(req)}</div>`:""}</div>
+        <div class="sub">${req.customerName}: ${esc(endsText(req.pickup, req.delivery))} · pickup ${fmtDate(req.pickupDate)} · ${req.equipment}${partiesLine(req)?`<div style="margin-top:4px;">${partiesLine(req)}</div>`:""}${stopListHtml(req.pickup, req.stops, req.delivery)}</div>
         <form class="stack" onsubmit="return handleSubmitBid(event, '${req.id}')">
           <div>
             <label>Your Company Name</label>
@@ -861,6 +1111,21 @@ function renderModal(){
       </div>
     </div>`;
   }
+  if(modal.type === "viewStops"){
+    const {kind, id} = modal.payload;
+    const rec = kind === "truck" ? DATA.trucks.find(t=>t.id===id) : DATA.requests.find(r=>r.id===id);
+    if(!rec){ modal = null; return ""; }
+    const start = kind === "truck" ? rec.from : rec.pickup, end = kind === "truck" ? rec.to : rec.delivery;
+    return `
+    <div class="overlay" onclick="closeModalIfBackground(event)">
+      <div class="modal">
+        <h2>All stops</h2>
+        <div class="sub">${kind==="truck" ? `${rec.carrierName} — ${rec.equipment}` : `${rec.customerName} — ${rec.equipment}`} · ${rec.stops.length} stop${rec.stops.length===1?"":"s"}</div>
+        ${stopListHtml(start, rec.stops, end)}
+        <div class="actions"><button type="button" class="btn ghost" onclick="closeModal()">Close</button></div>
+      </div>
+    </div>`;
+  }
   return "";
 }
 
@@ -879,23 +1144,18 @@ function openModal(type, payload){ modal = {type, payload}; render(); }
 function closeModal(){ modal = null; render(); }
 function closeModalIfBackground(e){ if(e.target.classList.contains("overlay")) closeModal(); }
 
-// Show/hide the "stop in between" field; it's only required while the box is ticked.
-function toggleStop(cb){
-  const wrap = document.getElementById("stopWrap");
-  const input = cb.form.elements["via"];
-  wrap.style.display = cb.checked ? "block" : "none";
-  input.required = cb.checked;
-  if(cb.checked) input.focus(); else input.value = "";
-}
+const locWrap = (root, key) => root.querySelector(`.locfield[data-key="${key}"]`);
 
 function handlePostTruck(e){
   e.preventDefault();
-  const f = e.target;
+  const f = e.target, bad = [];
+  const from = readLoc(locWrap(f, "from"), bad);
+  const stops = readStops(f.querySelector(".stops-block"), bad);
+  const to = readLoc(locWrap(f, "to"), bad);
+  if(bad.length){ focusFirstBad(bad); return false; }
   postTruck({
     carrierName: f.elements["carrierName"].value.trim(),
-    from: f.elements["from"].value.trim(),
-    via: f.elements["hasStop"].checked ? f.elements["via"].value.trim() : "",
-    to: f.elements["to"].value.trim(),
+    from, stops, to,
     equipment: f.elements["equipment"].value,
     availFrom: f.elements["availFrom"].value,
     availTo: f.elements["availTo"].value,
@@ -906,15 +1166,17 @@ function handlePostTruck(e){
 
 function handlePostLoad(e){
   e.preventDefault();
-  const f = e.target;
+  const f = e.target, bad = [];
+  const pickup = readLoc(locWrap(f, "pickup"), bad);
+  const stops = readStops(f.querySelector(".stops-block"), bad);
+  const delivery = readLoc(locWrap(f, "delivery"), bad);
+  if(bad.length){ focusFirstBad(bad); return false; }
   const customerName = f.elements["customerName"].value.trim();
   postLoadRequest({
     customerName,
     pickupCompany: f.elements["pickupCompany"].value.trim(),
     receiverName: f.elements["receiverName"].value.trim() || customerName,
-    pickup: f.elements["pickup"].value.trim(),
-    via: f.elements["hasStop"].checked ? f.elements["via"].value.trim() : "",
-    delivery: f.elements["delivery"].value.trim(),
+    pickup, stops, delivery,
     pickupDate: f.elements["pickupDate"].value,
     equipment: f.elements["equipment"].value,
     weight: f.elements["weight"].value.trim(),
@@ -925,14 +1187,17 @@ function handlePostLoad(e){
 
 function handleRequestQuote(e, truckId){
   e.preventDefault();
-  const f = e.target;
+  const f = e.target, bad = [];
   const truck = DATA.trucks.find(t=>t.id===truckId);
+  const stops = readStops(f.querySelector(".stops-block"), bad);
+  const delivery = readLoc(locWrap(f, "delivery"), bad);
+  if(bad.length){ focusFirstBad(bad); return false; }
   const customerName = f.elements["customerName"].value.trim();
   requestQuoteOnTruck(truck, {
     customerName,
     pickupCompany: f.elements["pickupCompany"].value.trim(),
     receiverName: f.elements["receiverName"].value.trim() || customerName,
-    delivery: f.elements["delivery"].value.trim(),
+    stops, delivery,
     pickupDate: f.elements["pickupDate"].value,
     weight: f.elements["weight"].value.trim(),
     notes: f.elements["notes"].value.trim()
@@ -1002,7 +1267,11 @@ function acceptBidFromUI(bidId){
 function render(){
   const viewFns = { board: renderBoard, requests: renderRequests, "post-truck": renderPostTruck, "post-load": renderPostLoad, activity: renderActivity, signup: renderSignup };
   const app = document.getElementById("app");
+  // The search box re-renders on every keystroke; keep focus and caret so typing isn't interrupted.
+  const a = document.activeElement;
+  const keep = (a && a.id === "searchInput") ? {s:a.selectionStart, e:a.selectionEnd} : null;
   app.innerHTML = `
+    <datalist id="cityList">${CITIES.map(c=>`<option value="${c.city}, ${c.prov}"></option>`).join("")}</datalist>
     ${renderHeader()}
     <div class="layout">
       ${renderNav()}
@@ -1011,6 +1280,10 @@ function render(){
     ${renderModal()}
     ${toastMsg ? `<div class="toast">${toastMsg}</div>` : ""}
   `;
+  if(keep){
+    const el = document.getElementById("searchInput");
+    if(el){ el.focus(); try{ el.setSelectionRange(keep.s, keep.e); }catch(err){} }
+  }
 }
 
 render();
