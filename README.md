@@ -53,6 +53,19 @@ Cards and My Activity show the date line, weight and dimensions, and small badge
 
 Browser data was bumped to `backhaulLoadBoard_data_v5`; older requests are converted on load (the old pickup date becomes the estimated pickup date, and a weight such as "18,000 lbs" is parsed, otherwise it is kept in the notes).
 
+## Bids
+
+The Submit a Bid popup shows the full load requirements, then asks the carrier for:
+
+- **Truck type you'll send** (required): the equipment list plus "Other (describe)", which needs a description. It is preselected to the requested equipment, unless the request says "Not sure" or "Other". If it differs from what was requested, a yellow (non-blocking) note asks the carrier to explain why in the notes. Configuration (for example "tri-axle") is optional.
+- **Which truck?**: shown when the carrier has trucks posted on the board. The carrier picks one, or "Not posted on the board". Accepting a bid still books the linked truck.
+- **Permit billing** (when the load's permits are Yes or Not sure): permits included in my price, cost plus permits, or cost plus permits + admin % (default 10).
+- **Acknowledgment** (required): one checkbox that is always shown, plus extra ones when the load lists certs or a site orientation, dangerous goods, a road use agreement (Yes or Not sure) or permits (Yes or Not sure). The Submit Bid button stays disabled until every checkbox shown is ticked. The bid stores `acknowledgedAt` and the exact texts that were ticked.
+
+Customers see each bid's truck type, permit billing, a "Different equipment" badge when it applies, a "✓ Requirements acknowledged" chip, and a "View bid" link with the full bid and acknowledgment record. Carriers see the truck type next to each bid they've submitted. Accepting a bid works as before; load confirmation and trip numbers come in a later step.
+
+Browser data was bumped to `backhaulLoadBoard_data_v6`. Older bids show as "Not specified" with no acknowledgment record.
+
 ## Limits of the prototype
 
 Data is stored in the browser's `localStorage`, so it resets per-browser and there's no real backend or persistence across devices. There's no password or real login. This is for concept validation and demoing the marketplace flow, not production use.

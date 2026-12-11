@@ -148,6 +148,16 @@
   .req-sum dl{margin:0;display:grid;grid-template-columns:120px 1fr;gap:4px 10px;}
   .req-sum dt{color:var(--gray);font-weight:600;}
   .req-sum dd{margin:0;color:#222;word-break:break-word;}
+  /* bids */
+  .warn-note{background:#fff8e1;border:1px solid #f0d58a;color:#7a5a00;border-radius:7px;padding:8px 10px;font-size:12.5px;font-weight:600;margin-top:8px;}
+  .chip.ok{background:#e6f4ea;color:var(--green);}
+  .ack-note{font-size:12px;color:var(--gray);margin-top:6px;}
+  form.stack .ack-list{display:flex;flex-direction:column;gap:8px;}
+  form.stack .ack-list label{display:flex;align-items:flex-start;gap:8px;font-weight:500;margin:0;line-height:1.35;}
+  form.stack .ack-list input{width:auto;margin-top:2px;}
+  .btn:disabled{opacity:.45;cursor:not-allowed;}
+  .btn:disabled:hover{background:var(--navy);color:#fff;}
+  .bid-meta{font-size:12px;color:var(--gray);}
   @media (max-width:760px){
     .layout{flex-direction:column;}
     nav.side{width:100%;display:flex;overflow-x:auto;padding:8px;}
@@ -185,13 +195,18 @@ const EQUIP_UNSURE = "Not sure — OG will advise";
 const EQUIP_OTHER = "Other (describe)";
 // Load requests can also say "not sure" or "other". Trucks and sign-up keep using EQUIPMENT_TYPES alone.
 const LOAD_EQUIPMENT_OPTIONS = [...EQUIPMENT_TYPES, EQUIP_UNSURE, EQUIP_OTHER];
+const PERMIT_BILLING = {
+  "included": "Permits included in my price",
+  "cost-plus": "Cost plus permits",
+  "cost-plus-admin": "Cost plus permits + admin %"
+};
 const MAX_STOPS = 20;
 const LOC_TYPES = [{key:"address", label:"Address / City"}, {key:"lsd", label:"LSD"}, {key:"latlong", label:"Lat / Long"}];
 const STOP_TYPES = ["Pickup", "Drop-off", "Pickup & Drop-off"];
 const LSD_ERROR = "LSD should look like 06-12-085-07W4";
 
-// v5: load requests gained dates, weight/dimensions, certifications and DG/permit/RUA fields. New data key so v4 browser data isn't reused.
-const STORE_KEY = "backhaulLoadBoard_data_v5";
+// v6: bids gained truck type, permit billing and an acknowledgment record. New data key so v5 browser data isn't reused.
+const STORE_KEY = "backhaulLoadBoard_data_v6";
 const IDENTITY_KEY = "backhaulLoadBoard_identity_v3";
 
 function uid(prefix){ return prefix + "_" + Date.now().toString(36) + Math.random().toString(36).slice(2,7); }
@@ -239,14 +254,31 @@ function seedData(){
         {location:L("06-12-085-07W4"), stopType:"Drop-off", note:"drop BOP stack"}
       ],
       delivery:L("14-30-092-06W4"),
-      ...LD({estPickupDate:todayPlus(4), estDeliveryDate:todayPlus(6), firmDate:"pickup", equipment:"Winch Truck", weight:W(22000), dimensions:D(32, 9, 10.5), requiredCerts:["First Aid","H2S Alive","CSO (Common Safety Orientation)","Fall Protection"], permits:"yes", roadUseAgreement:"yes", ruaNotes:"RUA #RD-2291, lease road north of Twp 85", notes:"Downhole tool run across several lease sites. Site orientation required at each LSD."}), status:"open"},
+      ...LD({estPickupDate:todayPlus(4), estDeliveryDate:todayPlus(6), firmDate:"pickup", equipment:"Winch Truck", weight:W(22000), dimensions:D(32, 9, 10.5), requiredCerts:["First Aid","H2S Alive","CSO (Common Safety Orientation)","Fall Protection"], permits:"yes", roadUseAgreement:"yes", ruaNotes:"RUA #RD-2291, lease road north of Twp 85", notes:"Downhole tool run across several lease sites. Site orientation required at each LSD."}), status:"bidding"},
     {id:uid("req"), type:"open", customerName:"Northern Fluids & Chemicals", pickup:A("Edmonton, AB"), stops:[], delivery:A("Fort McMurray, AB"),
       ...LD({estPickupDate:todayPlus(2), estDeliveryDate:todayPlus(3), firmDate:"delivery", equipment:"Dry Van", weight:W(15000), dimensions:D(40, 8, 8.5), requiredCerts:["TDG","H2S Alive","First Aid"], dangerousGoods:true, dgClassUn:"Class 3 / UN1993", erapNumber:"ERP 2-0123", permits:"no", notes:"Palletized drummed solvents. Placards supplied by shipper."}), status:"open"},
     {id:uid("req"), type:"open", customerName:"Peace Country Drilling", pickup:A("Grande Prairie, AB"), stops:[], delivery:A("Fort St. John, BC"),
       ...LD({estPickupDate:todayPlus(5), estDeliveryDate:todayPlus(6), equipment:EQUIP_OTHER, equipmentOther:"Bed truck with a tri-axle combo", weight:W(9500, "kg"), dimensions:D(6.5, 2.4, 2.8, "m"), requiredCerts:["H2S Alive","WHMIS"], permits:"unsure", notes:"Drill stem and mud tanks. Will need a bed truck plus a tri-axle trailer."}), status:"open"},
   ];
 
-    const bids = [];
+  // Three sample bids on the downhole run (it has certs, permits = Yes and an RUA).
+  const ridge = openRequests.find(r=>r.customerName === "Ridgeline Energy Services");
+  const acks = requiredAcks(ridge);
+  const truckOf = name => trucks.find(t=>t.carrierName === name).id;
+  const bids = [
+    {id:uid("bid"), requestId:ridge.id, carrierName:"Wood Buffalo Oilfield Trucking", truckId:truckOf("Wood Buffalo Oilfield Trucking"),
+      truckType:"Winch Truck", truckTypeOther:"", configuration:"Tandem winch truck", permitBilling:"included", permitAdminPct:null,
+      price:4200, transitNotes:"Already running north of Fort McMurray, can start the same day.", acknowledgedAt:Date.now()-3*3600e3, acknowledgments:acks,
+      status:"pending", submittedAt:Date.now()-3*3600e3},
+    {id:uid("bid"), requestId:ridge.id, carrierName:"Peace Region Logistics", truckId:truckOf("Peace Region Logistics"),
+      truckType:"Step Deck", truckTypeOther:"", configuration:"53' tri-axle step deck", permitBilling:"cost-plus", permitAdminPct:null,
+      price:3950, transitNotes:"Our winch trucks are booked that week. A tri-axle step deck with ramps handles the 22,000 lb load and the 10.5 ft height, and the driver can winch off at each lease.", acknowledgedAt:Date.now()-2*3600e3, acknowledgments:acks,
+      status:"pending", submittedAt:Date.now()-2*3600e3},
+    {id:uid("bid"), requestId:ridge.id, carrierName:"Boreal Carriers Inc.", truckId:truckOf("Boreal Carriers Inc."),
+      truckType:"Winch Truck", truckTypeOther:"", configuration:"Tandem-tri combo", permitBilling:"cost-plus-admin", permitAdminPct:10,
+      price:4600, transitNotes:"Oilfield route experience, can run all four lease sites in one trip.", acknowledgedAt:Date.now()-1*3600e3, acknowledgments:acks,
+      status:"pending", submittedAt:Date.now()-1*3600e3},
+  ];
   saveData({trucks, requests: openRequests, bids, accounts: []});
 }
 
@@ -299,6 +331,16 @@ function migrateData(d){
     }
     if(!r.equipment) r.equipment = EQUIP_UNSURE;
   });
+  // v6 bid fields. Older bids show as "Not specified" and have no acknowledgment record.
+  (d.bids || []).forEach(b=>{
+    if(b.truckType === undefined) b.truckType = "Not specified";
+    if(b.truckTypeOther === undefined) b.truckTypeOther = "";
+    if(b.configuration === undefined) b.configuration = "";
+    if(b.permitBilling === undefined) b.permitBilling = null;
+    if(b.permitAdminPct === undefined) b.permitAdminPct = null;
+    if(b.acknowledgedAt === undefined) b.acknowledgedAt = null;
+    if(!Array.isArray(b.acknowledgments)) b.acknowledgments = [];
+  });
 }
 
 function loadData(){
@@ -307,6 +349,7 @@ function loadData(){
   try{
     const d = JSON.parse(raw);
     if(!Array.isArray(d.accounts)) d.accounts = [];
+    if(!Array.isArray(d.bids)) d.bids = [];
     migrateData(d);
     return d;
   }catch(e){ seedData(); return loadData(); }
@@ -391,7 +434,10 @@ function requestQuoteOnTruck(truck, form){
 function submitBid(request, form){
   DATA.bids.push({
     id: uid("bid"), requestId: request.id, carrierName: form.carrierName,
-    truckId: form.truckId || null, price: form.price, transitNotes: form.transitNotes || "",
+    truckId: form.truckId || null, truckType: form.truckType, truckTypeOther: form.truckTypeOther || "",
+    configuration: form.configuration || "", permitBilling: form.permitBilling || null, permitAdminPct: form.permitAdminPct ?? null,
+    price: form.price, transitNotes: form.transitNotes || "",
+    acknowledgedAt: form.acknowledgedAt, acknowledgments: form.acknowledgments,
     status:"pending", submittedAt: Date.now()
   });
   const r = DATA.requests.find(r=>r.id===request.id);
@@ -958,6 +1004,36 @@ function readLoadDetails(root, bad){
   return d;
 }
 
+// ---------------- Bids: helpers ----------------
+const fmtPrice = p => `$${Number(p).toLocaleString("en-US")}`;
+function unsureOrYes(v){ return v === "yes" || v === "unsure"; } // a function, not a const: the seed data calls requiredAcks() before this section runs
+
+// The exact acknowledgment checkboxes a bid on this load must tick.
+function requiredAcks(r){
+  const a = ["I understand the load requirements above and confirm my company can meet them."];
+  if((r.requiredCerts||[]).length || r.otherCerts || r.siteOrientation) a.push("Any driver I send will hold every certification and site orientation listed above.");
+  if(r.dangerousGoods) a.push("I am authorized to haul these dangerous goods and have the required TDG documentation and emergency response plan (ERAP) in place.");
+  if(unsureOrYes(r.roadUseAgreement)) a.push("If a road use agreement applies, my driver will carry a copy on every load.");
+  if(unsureOrYes(r.permits)) a.push("My company is responsible for obtaining any permits this load needs.");
+  return a;
+}
+
+function bidTruckLabel(b){ return b.truckType === EQUIP_OTHER ? `Other: ${b.truckTypeOther || "(not described)"}` : (b.truckType || "Not specified"); }
+function bidTruckSummary(b){ return [bidTruckLabel(b), b.configuration].filter(Boolean).join(", "); }
+function permitBillingText(b){
+  if(!b.permitBilling) return "";
+  const base = PERMIT_BILLING[b.permitBilling] || b.permitBilling;
+  return b.permitBilling === "cost-plus-admin" && b.permitAdminPct != null ? base.replace("admin %", `admin ${b.permitAdminPct}%`) : base;
+}
+// Different equipment than requested (not flagged when the request was "not sure" / "other", or the bid has no truck type).
+function equipMismatch(requestEquip, truckType){
+  return !!truckType && truckType !== "Not specified" && requestEquip !== EQUIP_UNSURE && requestEquip !== EQUIP_OTHER && truckType !== requestEquip;
+}
+const bidMismatch = (b, req) => !!req && equipMismatch(req.equipment, b.truckType);
+const trucksFor = name => DATA.trucks.filter(t=>t.status === "available" && sameName(t.carrierName, name));
+const bidTruckOptions = (trucks, selected) =>
+  `<option value="">Not posted on the board</option>` + trucks.map(t=>`<option value="${t.id}"${t.id===selected?" selected":""}>${esc(endsText(t.from, t.to))} · ${esc(t.equipment)}</option>`).join("");
+
 // ---------------- Render: views ----------------
 function renderBoard(){
   let trucks = DATA.trucks.filter(t=>t.status==="available");
@@ -1288,7 +1364,7 @@ function renderActivity(){
       const req = DATA.requests.find(r=>r.id===b.requestId);
       if(!req) return;
       html += `<div class="bid-row">
-        <span>${req.customerName}: ${esc(endsText(req.pickup, req.delivery))}${esc(stopsNote(req))} —<span class="price">$${b.price}</span></span>
+        <span>${req.customerName}: ${esc(endsText(req.pickup, req.delivery))}${esc(stopsNote(req))} —<span class="price">${fmtPrice(b.price)}</span> · ${esc(bidTruckSummary(b))}</span>
         <span class="badge ${b.status}">${b.status}</span>
       </div>`;
     });
@@ -1312,12 +1388,21 @@ function renderActivity(){
         ${stopListHtml(r.pickup, r.stops, r.delivery)}
         ${reqBids.length===0 ? `<p style="font-size:13px;color:var(--gray);margin:8px 0 0;">No bids received yet.</p>` :
           reqBids.map(b=>`
-            <div class="bid-row">
-              <span>${b.carrierName} — <span class="price">$${b.price}</span>${b.transitNotes?` · ${b.transitNotes}`:""}</span>
-              <span style="display:flex;align-items:center;gap:8px;">
-                <span class="badge ${b.status}">${b.status}</span>
-                ${b.status==='pending' ? `<button class="btn small" onclick='acceptBidFromUI(${JSON.stringify(b.id)})'>Accept</button>` : ""}
-              </span>
+            <div class="bid-row" style="flex-direction:column;align-items:stretch;gap:6px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+                <span>${esc(b.carrierName)} — <span class="price">${fmtPrice(b.price)}</span> · ${esc(bidTruckSummary(b))}</span>
+                <span style="display:flex;align-items:center;gap:8px;">
+                  <span class="badge ${b.status}">${b.status}</span>
+                  ${b.status==='pending' ? `<button class="btn small" onclick='acceptBidFromUI(${JSON.stringify(b.id)})'>Accept</button>` : ""}
+                </span>
+              </div>
+              ${permitBillingText(b) ? `<div class="bid-meta">Permit billing: ${esc(permitBillingText(b))}</div>` : ""}
+              ${b.transitNotes ? `<div class="bid-meta">${esc(b.transitNotes)}</div>` : ""}
+              <div class="chips" style="margin:0;align-items:center;">
+                ${bidMismatch(b, r) ? `<span class="badge asap">Different equipment</span>` : ""}
+                ${b.acknowledgedAt ? `<span class="chip ok">✓ Requirements acknowledged</span>` : ""}
+                <button type="button" class="link-btn" onclick='openModal("viewBid", ${JSON.stringify(b.id)})'>View bid</button>
+              </div>
             </div>
           `).join("")}
       </div>`;
@@ -1376,11 +1461,46 @@ function renderModal(){
         <h2>Submit a Bid</h2>
         <div class="sub">${req.customerName}: ${esc(endsText(req.pickup, req.delivery))}${partiesLine(req)?`<div style="margin-top:4px;">${partiesLine(req)}</div>`:""}${stopListHtml(req.pickup, req.stops, req.delivery)}</div>
         ${loadRequirementsHtml(req)}
-        <form class="stack" onsubmit="return handleSubmitBid(event, '${req.id}')">
+        <form class="stack" onsubmit="return handleSubmitBid(event, '${req.id}')" data-req-equip="${escapeAttr(req.equipment)}">
           <div>
             <label>Your Company Name</label>
-            <input name="carrierName" required value="${escapeAttr(IDENTITY.role==='carrier'?IDENTITY.companyName:'')}" placeholder="e.g. Northline Freight Ltd.">
+            <input name="carrierName" required value="${escapeAttr(IDENTITY.role==='carrier'?IDENTITY.companyName:'')}" placeholder="e.g. Northline Freight Ltd." oninput="bidCarrierInput(this)">
           </div>
+
+          <div>
+            <label>Truck type you'll send</label>
+            <select name="truckType" required onchange="bidTruckType(this)">
+              <option value="">Select a truck type…</option>
+              ${[...EQUIPMENT_TYPES, EQUIP_OTHER].map(t=>`<option value="${esc(t)}"${(t===req.equipment && EQUIPMENT_TYPES.includes(t))?" selected":""}>${esc(t)}</option>`).join("")}
+            </select>
+            <div data-show="other" style="display:none;margin-top:10px;">
+              <label>Other (describe)</label>
+              <input name="truckTypeOther" placeholder="e.g. bed truck, picker with jeep">
+            </div>
+            <div class="warn-note" data-show="mismatch" style="display:none;">This is different equipment than the customer requested — explain why in your notes.</div>
+          </div>
+          <div>
+            <label>Configuration (optional)</label>
+            <input name="configuration" placeholder="e.g. Tri-axle, Tandem-tri combo, 53' tri-axle step deck">
+          </div>
+          <div data-show="truckPick" style="display:none;">
+            <label>Which truck?</label>
+            <select name="truckId"><option value="">Not posted on the board</option></select>
+          </div>
+
+          ${unsureOrYes(req.permits) ? `
+          <div>
+            <label>Permit billing</label>
+            <select name="permitBilling" required onchange="bidPermit(this)">
+              <option value="">Select how permits are billed…</option>
+              ${Object.entries(PERMIT_BILLING).map(([k,l])=>`<option value="${k}">${l}</option>`).join("")}
+            </select>
+            <div data-show="admin" style="display:none;margin-top:10px;">
+              <label>Admin %</label>
+              <input name="permitAdminPct" type="number" step="any" min="0" max="100" value="10">
+            </div>
+          </div>` : ""}
+
           <div>
             <label>Bid Price (CAD)</label>
             <input name="price" type="number" min="0" required placeholder="e.g. 1450">
@@ -1389,11 +1509,54 @@ function renderModal(){
             <label>Notes (transit time, equipment, availability)</label>
             <textarea name="transitNotes" placeholder="e.g. Can pick up same day, 53' dry van"></textarea>
           </div>
+
+          <div>
+            <label>Acknowledgment</label>
+            <div class="ack-list">
+              ${requiredAcks(req).map(t=>`<label><input type="checkbox" data-ack value="${esc(t)}" onchange="bidAck(this)"> <span>${esc(t)}</span></label>`).join("")}
+            </div>
+            <div class="ack-note">OG Load Board is a matchmaking platform; the carrier is responsible for equipment, permits, driver qualifications and compliance.</div>
+          </div>
+          <div class="form-error" data-err="bid"></div>
           <div class="actions">
             <button type="button" class="btn ghost" onclick="closeModal()">Cancel</button>
-            <button type="submit" class="btn secondary">Submit Bid</button>
+            <button type="submit" class="btn secondary" disabled data-submit-bid>Submit Bid</button>
           </div>
         </form>
+      </div>
+    </div>`;
+  }
+  if(modal.type === "viewBid"){
+    const b = DATA.bids.find(x=>x.id===modal.payload);
+    const req = b && DATA.requests.find(r=>r.id===b.requestId);
+    if(!b || !req){ modal = null; return ""; }
+    const truck = b.truckId && DATA.trucks.find(t=>t.id===b.truckId);
+    const row = (k, v) => `<dt>${k}</dt><dd>${v ? esc(v) : "—"}</dd>`;
+    return `
+    <div class="overlay" onclick="closeModalIfBackground(event)">
+      <div class="modal">
+        <h2>Bid details</h2>
+        <div class="sub">${esc(req.customerName)}: ${esc(endsText(req.pickup, req.delivery))}</div>
+        <div class="req-sum" style="margin-bottom:12px;">
+          <dl>
+            ${row("Carrier", b.carrierName)}
+            ${row("Price", fmtPrice(b.price))}
+            ${row("Truck type", bidTruckLabel(b))}
+            ${row("Configuration", b.configuration)}
+            ${row("Linked truck", truck ? `${endsText(truck.from, truck.to)} · ${truck.equipment}` : "Not posted on the board")}
+            ${row("Permit billing", permitBillingText(b))}
+            ${row("Notes", b.transitNotes)}
+          </dl>
+          ${bidMismatch(b, req) ? `<div class="warn-note">Different equipment than requested (${esc(equipLabel(req))}).</div>` : ""}
+        </div>
+        <div class="req-sum">
+          <h4>Acknowledgment</h4>
+          ${b.acknowledgedAt ? `
+            <div style="margin-bottom:6px;">Acknowledged ${esc(new Date(b.acknowledgedAt).toLocaleString("en-CA", {dateStyle:"medium", timeStyle:"short"}))}</div>
+            <ul style="margin:0;padding-left:18px;">${b.acknowledgments.map(t=>`<li>${esc(t)}</li>`).join("")}</ul>`
+          : `<div>No acknowledgment was recorded for this bid.</div>`}
+        </div>
+        <div class="actions"><button type="button" class="btn ghost" onclick="closeModal()">Close</button></div>
       </div>
     </div>`;
   }
@@ -1486,17 +1649,77 @@ function handleRequestQuote(e, truckId){
   return false;
 }
 
+// ---- Submit a Bid modal: conditional fields toggle by display (never render(), which would wipe typed input)
+const bidShow = (form, name, on) => { const e = form.querySelector(`[data-show="${name}"]`); if(e) e.style.display = on ? "" : "none"; };
+
+function bidTruckType(sel){
+  const f = sel.form, other = sel.value === EQUIP_OTHER;
+  bidShow(f, "other", other);
+  f.elements["truckTypeOther"].required = other;
+  if(other) f.elements["truckTypeOther"].focus();
+  bidShow(f, "mismatch", equipMismatch(f.dataset.reqEquip, sel.value));
+}
+function bidPermit(sel){
+  const admin = sel.value === "cost-plus-admin";
+  bidShow(sel.form, "admin", admin);
+  sel.form.elements["permitAdminPct"].required = admin;
+}
+// Keep the "Which truck?" list in step with the company name being typed.
+function refreshBidTrucks(form, preferred){
+  const sel = form.elements["truckId"], trucks = trucksFor(form.elements["carrierName"].value);
+  const keep = preferred || sel.value;
+  sel.innerHTML = bidTruckOptions(trucks, keep);
+  sel.value = trucks.some(t=>t.id === keep) ? keep : "";
+  bidShow(form, "truckPick", trucks.length > 0);
+}
+function bidCarrierInput(input){ refreshBidTrucks(input.form); }
+// The submit button stays disabled until every acknowledgment shown is ticked.
+function bidAck(cb){
+  const f = cb.form;
+  f.querySelector("[data-submit-bid]").disabled = ![...f.querySelectorAll("[data-ack]")].every(c=>c.checked);
+}
+
 function handleSubmitBid(e, requestId){
   e.preventDefault();
   const f = e.target;
   const req = DATA.requests.find(r=>r.id===requestId);
-  const carrierName = f.elements["carrierName"].value.trim();
-  const myTruck = DATA.trucks.find(t=>t.carrierName===carrierName && t.status==="available");
+  const errEl = f.querySelector('[data-err="bid"]');
+  const fail = (msg, el) => { errEl.textContent = msg; if(el && el.focus) el.focus(); return false; };
+  errEl.textContent = "";
+
+  const truckType = f.elements["truckType"].value;
+  if(!truckType) return fail("Choose the truck type you'll send.", f.elements["truckType"]);
+  const truckTypeOther = f.elements["truckTypeOther"].value.trim();
+  if(truckType === EQUIP_OTHER && !truckTypeOther) return fail("Describe the specialty equipment you'll send.", f.elements["truckTypeOther"]);
+
+  let permitBilling = null, permitAdminPct = null;
+  if(f.elements["permitBilling"]){
+    permitBilling = f.elements["permitBilling"].value;
+    if(!permitBilling) return fail("Choose how permits will be billed.", f.elements["permitBilling"]);
+    if(permitBilling === "cost-plus-admin"){
+      const pct = Number(f.elements["permitAdminPct"].value);
+      if(f.elements["permitAdminPct"].value === "" || !(pct >= 0 && pct <= 100)) return fail("Enter an admin % between 0 and 100.", f.elements["permitAdminPct"]);
+      permitAdminPct = pct;
+    }
+  }
+
+  const price = Number(f.elements["price"].value);
+  if(f.elements["price"].value === "" || !(price >= 0)) return fail("Enter your bid price.", f.elements["price"]);
+
+  const ticked = [...f.querySelectorAll("[data-ack]:checked")].map(c=>c.value);
+  const missing = requiredAcks(req).filter(t=>!ticked.includes(t));
+  if(missing.length) return fail("Tick every acknowledgment to submit your bid.");
+
   submitBid(req, {
-    carrierName,
-    truckId: req.type==="direct" ? req.truckId : (myTruck ? myTruck.id : null),
-    price: f.elements["price"].value,
-    transitNotes: f.elements["transitNotes"].value.trim()
+    carrierName: f.elements["carrierName"].value.trim(),
+    truckId: f.elements["truckId"].value || null,
+    truckType, truckTypeOther: truckType === EQUIP_OTHER ? truckTypeOther : "",
+    configuration: f.elements["configuration"].value.trim(),
+    permitBilling, permitAdminPct,
+    price,
+    transitNotes: f.elements["transitNotes"].value.trim(),
+    acknowledgedAt: Date.now(),
+    acknowledgments: requiredAcks(req)
   });
   return false;
 }
@@ -1561,6 +1784,12 @@ function render(){
     ${renderModal()}
     ${toastMsg ? `<div class="toast">${toastMsg}</div>` : ""}
   `;
+  // Submit a Bid: fill "Which truck?" for the company name already in the box (a direct quote preselects its own truck).
+  const bidForm = app.querySelector('form[data-req-equip]');
+  if(bidForm && modal && modal.type === "submitBid"){
+    const rq = DATA.requests.find(r=>r.id === modal.payload);
+    refreshBidTrucks(bidForm, rq && rq.type === "direct" ? rq.truckId : "");
+  }
   if(keep){
     const el = document.getElementById("searchInput");
     if(el){ el.focus(); try{ el.setSelectionRange(keep.s, keep.e); }catch(err){} }
