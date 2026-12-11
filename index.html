@@ -158,6 +158,21 @@
   .btn:disabled{opacity:.45;cursor:not-allowed;}
   .btn:disabled:hover{background:var(--navy);color:#fff;}
   .bid-meta{font-size:12px;color:var(--gray);}
+  /* sign-up vetting + profile */
+  .pending-chip{background:rgba(232,163,61,0.3);color:#ffe2ad;font-size:12px;font-weight:700;padding:4px 9px;border-radius:20px;white-space:nowrap;}
+  form.stack .su-section{border-top:1px solid var(--border);padding-top:16px;display:flex;flex-direction:column;gap:14px;}
+  form.stack .su-section:first-of-type{border-top:none;padding-top:0;}
+  .su-section h3{margin:0;font-size:13px;text-transform:uppercase;letter-spacing:.4px;color:var(--navy);}
+  form.stack .su-sub{background:#f8f9fb;border:1px solid var(--border);border-radius:8px;padding:12px;display:flex;flex-direction:column;gap:12px;}
+  form.stack .filefield input[type=file]{padding:7px;background:#fff;}
+  .file-preview{display:flex;align-items:center;gap:10px;font-size:13px;margin-top:4px;}
+  .file-preview:empty{display:none;}
+  .thumb{max-width:120px;max-height:80px;border:1px solid var(--border);border-radius:6px;object-fit:cover;vertical-align:middle;}
+  .prof{display:grid;grid-template-columns:200px 1fr;gap:7px 14px;font-size:13px;margin:0;}
+  .prof dt{color:var(--gray);font-weight:600;}
+  .prof dd{margin:0;word-break:break-word;}
+  .terms-draft{background:#fff8e1;border:1px solid #f0d58a;color:#7a5a00;border-radius:7px;padding:8px 10px;font-size:12.5px;font-weight:700;margin:0 0 12px;}
+  .terms-list{margin:0 0 4px;padding-left:20px;font-size:13px;line-height:1.5;}
   @media (max-width:760px){
     .layout{flex-direction:column;}
     nav.side{width:100%;display:flex;overflow-x:auto;padding:8px;}
@@ -190,7 +205,10 @@ const CITIES = [
 ];
 
 const ASAP_PREMIUM_PCT = 40; // rush premium shown on the ASAP hint; change it here only
-const CERTS = ["First Aid", "H2S Alive", "WHMIS", "TDG", "CSO (Common Safety Orientation)", "Fall Protection"];
+const CERT_TYPES = ["First Aid", "H2S Alive", "WHMIS", "TDG", "CSO (Common Safety Orientation)", "Fall Protection"];
+const SAFETY_PROGRAMS = ["COR", "SECOR", "ISNetworld", "ComplyWorks", "Avetta"];
+const LIABILITY_LIMITS = ["$1M", "$2M", "$5M", "$10M+"];
+let LAST_SAVE_OK = true; // false after a failed save (browser storage full)
 const EQUIP_UNSURE = "Not sure — OG will advise";
 const EQUIP_OTHER = "Other (describe)";
 // Load requests can also say "not sure" or "other". Trucks and sign-up keep using EQUIPMENT_TYPES alone.
@@ -205,12 +223,12 @@ const LOC_TYPES = [{key:"address", label:"Address / City"}, {key:"lsd", label:"L
 const STOP_TYPES = ["Pickup", "Drop-off", "Pickup & Drop-off"];
 const LSD_ERROR = "LSD should look like 06-12-085-07W4";
 
-// v6: bids gained truck type, permit billing and an acknowledgment record. New data key so v5 browser data isn't reused.
-const STORE_KEY = "backhaulLoadBoard_data_v6";
+// v7: accounts gained a review status and vetting details (safety program, insurance, certs). New data key so v6 browser data isn't reused.
+const STORE_KEY = "backhaulLoadBoard_data_v7";
 const IDENTITY_KEY = "backhaulLoadBoard_identity_v3";
 
 function uid(prefix){ return prefix + "_" + Date.now().toString(36) + Math.random().toString(36).slice(2,7); }
-function todayPlus(days){ const d=new Date(); d.setDate(d.getDate()+days); return d.toISOString().slice(0,10); }
+function todayPlus(days){ const d=new Date(); d.setDate(d.getDate()+days); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`; } // local date (toISOString is UTC and runs a day ahead in the evening)
 // "Dec 14" (the year is added only when it isn't the current one)
 function fmtShort(s){
   if(!s) return "—";
@@ -279,7 +297,53 @@ function seedData(){
       price:4600, transitNotes:"Oilfield route experience, can run all four lease sites in one trip.", acknowledgedAt:Date.now()-1*3600e3, acknowledgments:acks,
       status:"pending", submittedAt:Date.now()-1*3600e3},
   ];
-  saveData({trucks, requests: openRequests, bids, accounts: []});
+  // Sample accounts: approved carriers for the seeded trucks (no uploaded files, to keep storage small),
+  // one approved customer and one carrier waiting for review.
+  const cityOf = t => { const m = String(t).split(", "); return {city:m[0], prov:m[1]||""}; };
+  const acct = (role, companyName, o) => ({id:uid("acct"), createdAt:Date.now(), submittedAt:Date.now()-5*864e5, status:"approved", role, companyName,
+    contactName:o.contact, phone:o.phone, email:o.email, ...cityOf(o.city), ...blankVetting(), terms:{accepted:true, at:Date.now()-5*864e5}, ...o.rest});
+  const ins = (company, gl, auto, cargo, days) => ({company, policyNumber:"POL-"+Math.floor(100000+Math.random()*899999), glLimit:gl, autoLimit:auto, cargoLimit:cargo, expiry:todayPlus(days), coi:null, thirtyDayNotice:true, additionalInsured:true});
+  const dg0 = {haul:false, erap:"", tdgCertified:false};
+  const accounts = [
+    acct("carrier", "Northline Freight Ltd.", {contact:"Dana Kowalski", phone:"403-555-0141", email:"dispatch@northline.example", city:"Calgary, AB", rest:{equipment:["Dry Van"], nscNumber:"AB123-4567", fleetSize:"14", wcbNumber:"WCB-1004821",
+      safety:{programs:["COR"], cert:{number:"COR-2291-AB", partner:"Energy Safety Canada", expiry:todayPlus(210)}, isn:null},
+      insurance:ins("Intact Insurance", "$5M", "$2M", 250000, 300), dangerousGoods:dg0, certs:["First Aid","H2S Alive","WHMIS","CSO (Common Safety Orientation)"], orientations:"Cenovus, CNRL"}}),
+    acct("carrier", "Prairie Sky Transport", {contact:"Marcus Lee", phone:"306-555-0172", email:"ops@prairiesky.example", city:"Regina, SK", rest:{equipment:["Flatbed"], nscNumber:"SK884-1203", fleetSize:"9", wcbNumber:"",
+      safety:{programs:["SECOR","ComplyWorks"], cert:{number:"SECOR-5510-SK", partner:"Saskatchewan Trucking Association", expiry:todayPlus(140)}, isn:null},
+      insurance:ins("Aviva Canada", "$2M", "$2M", 150000, 90), dangerousGoods:dg0, certs:["First Aid","WHMIS","Fall Protection"], orientations:""}}),
+    acct("carrier", "Rocky Mountain Hauling", {contact:"Priya Singh", phone:"604-555-0119", email:"office@rockymtnhauling.example", city:"Vancouver, BC", rest:{equipment:["Hot Shot"], nscNumber:"BC552-9910", fleetSize:"4", wcbNumber:"WCB-7733120",
+      safety:{programs:["ISNetworld","Avetta"], cert:null, isn:{id:"ISN-204518", grade:"Green", screenshot:null}},
+      insurance:ins("Travelers Canada", "$2M", "$1M", 100000, 20), dangerousGoods:dg0, certs:["First Aid","H2S Alive","WHMIS"], orientations:"Shell"}}),
+    acct("carrier", "Boreal Carriers Inc.", {contact:"Tom Whitehorse", phone:"780-555-0188", email:"dispatch@borealcarriers.example", city:"Fort McMurray, AB", rest:{equipment:["Winch Truck","Picker"], nscNumber:"AB771-3382", fleetSize:"22", wcbNumber:"WCB-2208847",
+      safety:{programs:["COR","ISNetworld"], cert:{number:"COR-8842-AB", partner:"Energy Safety Canada", expiry:todayPlus(95)}, isn:{id:"ISN-338102", grade:"Yellow", screenshot:null}},
+      insurance:ins("Zurich Canada", "$10M+", "$5M", 500000, 180), dangerousGoods:{haul:true, erap:"ERAP 2-1840 (Class 3 flammable liquids), 24h line 1-800-555-0100", tdgCertified:true},
+      certs:["First Aid","H2S Alive","TDG","CSO (Common Safety Orientation)","Fall Protection"], orientations:"Cenovus, CNRL, Suncor, Shell"}}),
+    acct("carrier", "Peace Region Logistics", {contact:"Lena Fortin", phone:"780-555-0126", email:"hello@peaceregion.example", city:"Grande Prairie, AB", rest:{equipment:["Step Deck","Lowboy"], nscNumber:"AB660-2145", fleetSize:"7", wcbNumber:"WCB-5519034",
+      safety:{programs:["SECOR"], cert:{number:"SECOR-3307-AB", partner:"Alberta Motor Transport Association", expiry:todayPlus(260)}, isn:null},
+      insurance:ins("Wawanesa", "$5M", "$2M", 200000, 260), dangerousGoods:dg0, certs:["First Aid","H2S Alive","CSO (Common Safety Orientation)"], orientations:"Tourmaline"}}),
+    acct("carrier", "Saskatoon Picker Services", {contact:"Gord Baptiste", phone:"306-555-0150", email:"service@saskpicker.example", city:"Saskatoon, SK", rest:{equipment:["Picker"], nscNumber:"SK302-7716", fleetSize:"3", wcbNumber:"",
+      safety:{programs:["ISNetworld","ComplyWorks"], cert:null, isn:{id:"", grade:"Green", screenshot:null}},
+      insurance:ins("Intact Insurance", "$2M", "$1M", 75000, 45), dangerousGoods:dg0, certs:["First Aid","WHMIS","Fall Protection"], orientations:""}}),
+    acct("carrier", "Fraser Valley Freight", {contact:"Harpreet Dhillon", phone:"604-555-0164", email:"dispatch@fraservalley.example", city:"Surrey, BC", rest:{equipment:["Dry Van"], nscNumber:"BC410-5527", fleetSize:"18", wcbNumber:"WCB-6620418",
+      safety:{programs:["COR"], cert:{number:"COR-6120-BC", partner:"BC Construction Safety Alliance", expiry:todayPlus(400)}, isn:null},
+      insurance:ins("Aviva Canada", "$5M", "$2M", 300000, 330), dangerousGoods:dg0, certs:["First Aid","WHMIS","TDG"], orientations:""}}),
+    acct("carrier", "Wood Buffalo Oilfield Trucking", {contact:"Cal Redwood", phone:"780-555-0133", email:"dispatch@woodbuffalo.example", city:"Fort McMurray, AB", rest:{equipment:["Winch Truck"], nscNumber:"AB509-8841", fleetSize:"11", wcbNumber:"WCB-3391276",
+      safety:{programs:["COR","ComplyWorks"], cert:{number:"COR-4417-AB", partner:"Energy Safety Canada", expiry:todayPlus(310)}, isn:null},
+      insurance:ins("Travelers Canada", "$5M", "$5M", 400000, 220), dangerousGoods:dg0, certs:["First Aid","H2S Alive","CSO (Common Safety Orientation)","Fall Protection"], orientations:"CNRL, Suncor"}}),
+    acct("customer", "Ridgeline Energy Services", {contact:"Janelle Moore", phone:"780-555-0107", email:"logistics@ridgeline.example", city:"Edmonton, AB", rest:{freightType:"Downhole tools and wellsite equipment", volume:"6-20", equipment:["Winch Truck","Step Deck"],
+      insurance:{company:"Zurich Canada", glLimit:"$5M", expiry:todayPlus(240), coi:null}}}),
+  ];
+  const pending = acct("carrier", "Summit Hot Shot Ltd.", {contact:"Aiden Park", phone:"403-555-0199", email:"aiden@summithotshot.example", city:"Red Deer, AB", rest:{equipment:["Hot Shot"], nscNumber:"AB880-1204", fleetSize:"2", wcbNumber:"",
+    safety:{programs:["COR"], cert:{number:"COR-9931-AB", partner:"Energy Safety Canada", expiry:todayPlus(170)}, isn:null},
+    insurance:ins("Intact Insurance", "$2M", "$1M", 100000, 150), dangerousGoods:dg0, certs:["First Aid","H2S Alive"], orientations:""}});
+  pending.status = "pending"; pending.submittedAt = Date.now() - 2*864e5;
+  accounts.push(pending);
+  saveData({trucks, requests: openRequests, bids, accounts});
+}
+
+// Vetting details collected at sign-up. Empty for accounts created before Step 5.
+function blankVetting(){
+  return {wcbNumber:"", safety:{programs:[], cert:null, isn:null}, insurance:null, dangerousGoods:null, certs:[], orientations:"", terms:null};
 }
 
 // Every load-detail field with a sensible default. Used by migration and the seed.
@@ -331,6 +395,13 @@ function migrateData(d){
     }
     if(!r.equipment) r.equipment = EQUIP_UNSURE;
   });
+  // v7 account fields. Older accounts count as approved and have empty vetting details.
+  (d.accounts || []).forEach(a=>{
+    const blank = blankVetting();
+    Object.keys(blank).forEach(k=>{ if(a[k] === undefined) a[k] = blank[k]; });
+    if(a.status === undefined) a.status = "approved";
+    if(a.submittedAt === undefined) a.submittedAt = a.createdAt || Date.now();
+  });
   // v6 bid fields. Older bids show as "Not specified" and have no acknowledgment record.
   (d.bids || []).forEach(b=>{
     if(b.truckType === undefined) b.truckType = "Not specified";
@@ -354,7 +425,29 @@ function loadData(){
     return d;
   }catch(e){ seedData(); return loadData(); }
 }
-function saveData(data){ localStorage.setItem(STORE_KEY, JSON.stringify(data)); }
+const STORAGE_FULL_MSG = "Prototype storage is full — click Reset demo data.";
+// A toast that is added straight to the page (no render()), so it never wipes a half-filled form.
+function flashToast(msg){
+  document.querySelectorAll(".toast.flash").forEach(e=>e.remove());
+  const el = document.createElement("div");
+  el.className = "toast flash"; el.textContent = msg;
+  document.body.appendChild(el);
+  setTimeout(()=>el.remove(), 3500);
+}
+// Returns true when saved. If the browser's storage is full (about 5 MB) it says so instead of failing silently.
+function saveData(data){
+  try{
+    localStorage.setItem(STORE_KEY, JSON.stringify(data));
+    LAST_SAVE_OK = true;
+    return true;
+  }catch(e){
+    const quota = e && (e.name === "QuotaExceededError" || e.name === "NS_ERROR_DOM_QUOTA_REACHED" || e.code === 22 || e.code === 1014);
+    if(!quota) throw e;
+    LAST_SAVE_OK = false;
+    flashToast(STORAGE_FULL_MSG);
+    return false;
+  }
+}
 
 function loadIdentity(){
   const raw = localStorage.getItem(IDENTITY_KEY);
@@ -376,6 +469,7 @@ let toastMsg = null;
 // and wipe whatever the user has typed into a form in the meantime.
 let toastTimer = null;
 function setToast(msg){
+  if(!LAST_SAVE_OK) msg = STORAGE_FULL_MSG; // don't claim success when the last save failed
   toastMsg = msg; render();
   clearTimeout(toastTimer);
   toastTimer = setTimeout(()=>{ toastMsg = null; const el = document.querySelector(".toast"); if(el) el.remove(); }, 2600);
@@ -466,19 +560,23 @@ function acceptBid(bid){
   render();
 }
 
-function isRegistered(){
-  const name = (IDENTITY.companyName||"").trim().toLowerCase();
-  return !!name && DATA.accounts.some(a => a.role===IDENTITY.role && a.companyName.toLowerCase()===name);
+// The account for the company currently in the header (matched by role and company name).
+function myAccount(){
+  const name = (IDENTITY.companyName||"").trim();
+  return name ? (DATA.accounts.find(a => a.role === IDENTITY.role && sameName(a.companyName, name)) || null) : null;
 }
+function isRegistered(){ return !!myAccount(); }
 
 function signUp(account){
-  DATA.accounts.push({ id: uid("acct"), createdAt: Date.now(), ...account });
-  saveData(DATA);
-  IDENTITY = {role: account.role, companyName: account.companyName}; saveIdentity(IDENTITY);
-  if(account.role==="carrier"){ setToast("Welcome aboard! Post your first truck."); VIEW = "post-truck"; }
-  else if(account.role==="customer"){ setToast("Welcome aboard! Post your first load."); VIEW = "post-load"; }
-  else { setToast("Welcome aboard! Loads headed to you will show up here."); VIEW = "activity"; }
+  // New accounts wait for review by OG. Nothing is blocked yet (that comes in a later step).
+  const acct = { id: uid("acct"), createdAt: Date.now(), ...blankVetting(), ...account, status: "pending", submittedAt: Date.now() };
+  DATA.accounts.push(acct);
+  if(!saveData(DATA)){ DATA.accounts.pop(); return false; } // storage full: keep the form as it is
+  IDENTITY = {role: acct.role, companyName: acct.companyName}; saveIdentity(IDENTITY);
+  setToast("Thanks — your account is pending review by OG. You can look around in the meantime.");
+  VIEW = acct.role==="carrier" ? "post-truck" : acct.role==="customer" ? "post-load" : "activity";
   render();
+  return true;
 }
 
 // Receiver confirms a booked load has arrived.
@@ -512,7 +610,7 @@ function renderHeader(){
           <option value="receiver" ${IDENTITY.role==="receiver"?"selected":""}>Receiver</option>
         </select>
         <input id="companyNameInput" type="text" placeholder="Your company name" value="${escapeAttr(IDENTITY.companyName)}" oninput="onCompanyNameChange(this.value)">
-        ${isRegistered() ? `<span class="reg-chip">✓ Registered</span>` : `<button class="signup-link" onclick="setSignupRole(IDENTITY.role); setView('signup')">Sign up</button>`}
+        ${(()=>{ const a = myAccount(); return a ? (a.status==="pending" ? `<span class="pending-chip">Pending review</span>` : `<span class="reg-chip">✓ Registered</span>`) : `<button class="signup-link" onclick="setSignupRole(IDENTITY.role); setView('signup')">Sign up</button>`; })()}
       </div>
     </div>
   </header>`;
@@ -530,6 +628,7 @@ function renderNav(){
     ${IDENTITY.role==="receiver" ? "" : navItem("post-truck","Post Truck Availability")}
     ${IDENTITY.role==="receiver" ? "" : navItem("post-load","Post a Load Request")}
     ${navItem("activity","My Activity")}
+    ${myAccount() ? navItem("profile","My Profile") : ""}
     ${navItem("signup","Sign Up")}
     <div style="padding:16px 20px 4px;">
       <button onclick="resetDemoData()" style="border-left:none;font-size:11.5px;opacity:.6;padding:6px 0;">↺ Reset demo data</button>
@@ -881,7 +980,7 @@ function loadDetailsFields(ctx){
 
     <div>
       <label>Driver certifications required at site</label>
-      <div class="check-grid">${CERTS.map(c=>`<label><input type="checkbox" data-ld="cert" value="${esc(c)}" onchange="ldCert(this)"> ${esc(c)}</label>`).join("")}</div>
+      <div class="check-grid">${CERT_TYPES.map(c=>`<label><input type="checkbox" data-ld="cert" value="${esc(c)}" onchange="ldCert(this)"> ${esc(c)}</label>`).join("")}</div>
       <div class="hint" data-show="tdgHint" style="display:none;">TDG certification is required for dangerous goods</div>
     </div>
     <div><label>Other certifications (optional)</label><input data-ld="otherCerts" placeholder="e.g. Ground Disturbance Level 2"></div>
@@ -1194,6 +1293,143 @@ function renderPostLoad(){
   `;
 }
 
+// ---- file uploads. TEMPORARY — moves to real file storage in Step 6 (database).
+// Data lives in localStorage (about 5 MB), so images are shrunk before saving and big PDFs are refused.
+const MAX_IMAGE_PX = 1400, MAX_PDF_BYTES = 750 * 1024;
+const PDF_TOO_BIG = "File too large for the prototype — upload a screenshot/photo instead.";
+
+function fileField(key, label, required){
+  return `
+  <div class="filefield" data-file="${key}" data-required="${required?1:0}">
+    <label>${label}</label>
+    <input type="file" accept="image/png,image/jpeg,application/pdf" onchange="onFilePicked(this)">
+    <div class="file-preview"></div>
+    <div class="form-error file-error"></div>
+  </div>`;
+}
+
+function resizeImage(file){
+  return new Promise((resolve, reject)=>{
+    const url = URL.createObjectURL(file), img = new Image();
+    img.onload = ()=>{
+      const scale = Math.min(1, MAX_IMAGE_PX / Math.max(img.width, img.height));
+      const w = Math.max(1, Math.round(img.width * scale)), h = Math.max(1, Math.round(img.height * scale));
+      const c = document.createElement("canvas"); c.width = w; c.height = h;
+      const ctx = c.getContext("2d"); ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, w, h); ctx.drawImage(img, 0, 0, w, h);
+      URL.revokeObjectURL(url);
+      resolve(c.toDataURL("image/jpeg", 0.8));
+    };
+    img.onerror = ()=>{ URL.revokeObjectURL(url); reject("That image couldn't be read. Try a PNG or JPG."); };
+    img.src = url;
+  });
+}
+
+// Resolves to {name, type, dataUrl, uploadedAt}, or rejects with a message to show the user.
+function processUpload(file){
+  if(file.type === "image/png" || file.type === "image/jpeg"){
+    return resizeImage(file).then(dataUrl => ({name: file.name.replace(/\.(png|jpe?g)$/i, "") + ".jpg", type: "image/jpeg", dataUrl, uploadedAt: Date.now()}));
+  }
+  if(file.type === "application/pdf"){
+    if(file.size > MAX_PDF_BYTES) return Promise.reject(PDF_TOO_BIG);
+    return new Promise((resolve, reject)=>{
+      const fr = new FileReader();
+      fr.onload = ()=>resolve({name: file.name, type: "application/pdf", dataUrl: fr.result, uploadedAt: Date.now()});
+      fr.onerror = ()=>reject("That file couldn't be read.");
+      fr.readAsDataURL(file);
+    });
+  }
+  return Promise.reject("Upload a PNG, JPG or PDF.");
+}
+
+function onFilePicked(input){
+  const wrap = input.closest(".filefield"), err = wrap.querySelector(".file-error");
+  err.textContent = "";
+  const file = input.files[0];
+  if(!file) return;
+  processUpload(file).then(obj=>{ wrap._file = obj; showFilePreview(wrap); })
+                     .catch(msg=>{ wrap._file = null; input.value = ""; err.textContent = msg; });
+}
+function showFilePreview(wrap){
+  const f = wrap._file, input = wrap.querySelector('input[type="file"]'), pv = wrap.querySelector(".file-preview");
+  if(!f){ pv.innerHTML = ""; input.value = ""; input.style.display = ""; return; }
+  input.style.display = "none";
+  pv.innerHTML = `${f.type.startsWith("image/") ? `<img class="thumb" src="${f.dataUrl}" alt="">` : "📄"} <span>${esc(f.name)}</span> <button type="button" class="link-btn" onclick="removeUpload(this)">Remove</button>`;
+}
+function removeUpload(btn){ const wrap = btn.closest(".filefield"); wrap._file = null; showFilePreview(wrap); }
+
+// Open a stored file (a data URL) in a new tab. Browsers won't open data: URLs directly, so go via a Blob.
+function openStoredFile(acctId, path){
+  const a = DATA.accounts.find(x=>x.id === acctId);
+  const f = a && path.split(".").reduce((o, k)=>o && o[k], a);
+  if(!f || !f.dataUrl) return false;
+  const [head, b64] = f.dataUrl.split(",");
+  const bin = atob(b64), bytes = new Uint8Array(bin.length);
+  for(let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  window.open(URL.createObjectURL(new Blob([bytes], {type: f.type || (head.match(/:(.*?);/)||[])[1]})), "_blank");
+  return false;
+}
+
+// ---- Terms & Conditions (DRAFT). Opened by adding an element straight to the page, not through render(),
+// so whatever has been typed into the sign-up form is kept.
+const TERMS_DRAFT = {
+  carrier: [
+    "OG Load Board is a matchmaking platform only.",
+    "The carrier keeps valid insurance, safety certification and driver qualifications in place at all times.",
+    "The carrier notifies OG within 5 business days of any cancellation, lapse or change to its insurance or certification.",
+    "The carrier is responsible for permits, road use agreements, equipment and compliance on every load.",
+    "OG may suspend accounts that do not meet these requirements."
+  ],
+  customer: [
+    "OG Load Board is a matchmaking platform only.",
+    "The customer provides accurate load details and dangerous goods documentation.",
+    "The customer pays carriers per the agreed terms."
+  ],
+  receiver: [
+    "OG Load Board is a matchmaking platform only.",
+    "The receiver provides accurate site and access information."
+  ]
+};
+function showTerms(role){
+  closeTerms();
+  const el = document.createElement("div");
+  el.id = "termsOverlay"; el.className = "overlay";
+  el.onclick = e=>{ if(e.target === el) closeTerms(); };
+  el.innerHTML = `
+    <div class="modal">
+      <h2>OG Load Board Terms &amp; Conditions</h2>
+      <div class="terms-draft">DRAFT — to be reviewed by legal before launch</div>
+      <ol class="terms-list">${(TERMS_DRAFT[role] || TERMS_DRAFT.carrier).map(t=>`<li>${esc(t)}</li>`).join("")}</ol>
+      <div class="actions"><button type="button" class="btn ghost" onclick="closeTerms()">Close</button></div>
+    </div>`;
+  document.body.appendChild(el);
+}
+function closeTerms(){ const el = document.getElementById("termsOverlay"); if(el) el.remove(); }
+
+// ---- conditional sign-up fields (shown and hidden by toggling display; render() would wipe typed input)
+function suGroup(f, name, show){
+  const g = f.querySelector(`[data-show="${name}"]`);
+  if(!g) return;
+  g.style.display = show ? "" : "none";
+  g.querySelectorAll("[data-req]").forEach(i=>{ i.required = show; });
+}
+function suProgram(cb){
+  const f = cb.form, on = v => !!f.querySelector(`input[name="program"][value="${v}"]:checked`);
+  suGroup(f, "cor", on("COR") || on("SECOR"));
+  suGroup(f, "isn", on("ISNetworld"));
+  f.querySelector('[data-err="programs"]').textContent = "";
+}
+function suDg(radio){
+  suGroup(radio.form, "dg", radio.value === "yes");
+  radio.form.querySelector('[data-err="dg"]').textContent = "";
+}
+
+function limitSelect(name, label){
+  return `<div><label>${label}</label><select name="${name}" required><option value="">Select…</option>${LIABILITY_LIMITS.map(l=>`<option>${l}</option>`).join("")}</select></div>`;
+}
+function termsCheckbox(role){
+  return `<label class="inline-check"><input type="checkbox" name="terms" required> <span>I agree to the OG Load Board <button type="button" class="link-btn" onclick="showTerms('${role}')">Terms &amp; Conditions</button></span></label>`;
+}
+
 function renderSignup(){
   const isCarrier = SIGNUP_ROLE === "carrier";
   const isCustomer = SIGNUP_ROLE === "customer";
@@ -1204,19 +1440,10 @@ function renderSignup(){
   const nameLabel = isCarrier ? "Carrier / Company Name" : isCustomer ? "Customer / Company Name" : "Company / Site Name";
   const namePlaceholder = isCarrier ? "e.g. Northline Freight Ltd." : isCustomer ? "e.g. Alta Building Supply" : "e.g. Cenovus – Christina Lake";
   const roleLabel = isCarrier ? "Carrier" : isCustomer ? "Customer" : "Receiver";
+  const sec = (title, body) => `<div class="su-section"><h3>${title}</h3>${body}</div>`;
+  const err = name => `<div class="form-error" data-err="${name}"></div>`;
 
-  return `
-  <h1 class="page-title">Sign Up</h1>
-  <p class="page-sub">Create a free account. Customers post loads and request quotes; carriers list empty trucks and bid on loads; receivers see the loads headed to their site. Prototype only: details are saved in this browser and there is no password or real login yet. ${plural(count("customer"),"customer")}, ${plural(count("carrier"),"carrier")} and ${plural(count("receiver"),"receiver")} registered here so far.</p>
-
-  <div class="tabs">
-    <button class="${isCustomer?"active":""}" onclick="setSignupRole('customer')">I'm a Customer</button>
-    <button class="${isCarrier?"active":""}" onclick="setSignupRole('carrier')">I'm a Carrier</button>
-    <button class="${isReceiver?"active":""}" onclick="setSignupRole('receiver')">I'm a Receiver</button>
-  </div>
-
-  <div class="form-card">
-    <form class="stack" onsubmit="return handleSignup(event, '${SIGNUP_ROLE}')">
+  const company = sec("Company", `
       <div>
         <label>${nameLabel}</label>
         <input name="companyName" required value="${escapeAttr(IDENTITY.role===SIGNUP_ROLE?IDENTITY.companyName:'')}" placeholder="${namePlaceholder}">
@@ -1255,13 +1482,13 @@ function renderSignup(){
         </div>
       </div>
       <div>
-        <label>Equipment You Run (select all that apply)</label>
-        <div class="check-grid">${equipmentChecks}</div>
+        <label>WCB Account Number (optional)</label>
+        <input name="wcbNumber" placeholder="e.g. 1234567">
       </div>
       <div>
-        <label class="inline-check"><input type="checkbox" name="insurance" required> I carry valid cargo and liability insurance</label>
-      </div>
-      ` : isCustomer ? `
+        <label>Equipment You Run (select all that apply)</label>
+        <div class="check-grid">${equipmentChecks}</div>
+      </div>` : isCustomer ? `
       <div>
         <label>What Do You Typically Ship?</label>
         <input name="freightType" required placeholder="e.g. Palletized building materials">
@@ -1277,8 +1504,7 @@ function renderSignup(){
       <div>
         <label>Equipment You Usually Need (optional)</label>
         <div class="check-grid">${equipmentChecks}</div>
-      </div>
-      ` : `
+      </div>` : `
       <div>
         <label>Site / facility name or LSD (optional)</label>
         <input name="siteName" placeholder="e.g. Christina Lake Central Plant">
@@ -1286,13 +1512,161 @@ function renderSignup(){
       <div>
         <label>Site orientation or access requirements (optional)</label>
         <textarea name="siteAccess" placeholder="e.g. Cenovus orientation required"></textarea>
+      </div>`}
+      <div class="form-error" id="signupError"></div>`);
+
+  const safety = sec("Safety Program", `
+      <div>
+        <label>Safety program / prequalification (select all that apply)</label>
+        <div class="check-grid">${SAFETY_PROGRAMS.map(p=>`<label><input type="checkbox" name="program" value="${p}" onchange="suProgram(this)"> ${p}</label>`).join("")}</div>
+        ${err("programs")}
       </div>
-      `}
-      <div class="form-error" id="signupError"></div>
+      <div class="su-sub" data-show="cor" style="display:none;">
+        <div class="row2">
+          <div><label>COR / SECOR certificate number</label><input name="corNumber" data-req></div>
+          <div><label>Certifying partner (optional)</label><input name="corPartner" placeholder="e.g. Energy Safety Canada"></div>
+        </div>
+        <div><label>COR / SECOR expiry date</label><input type="date" name="corExpiry" data-req></div>
+      </div>
+      <div class="su-sub" data-show="isn" style="display:none;">
+        <div class="row2">
+          <div><label>ISN ID (optional)</label><input name="isnId" placeholder="e.g. ISN-123456"></div>
+          <div><label>Overall ISN grade</label><select name="isnGrade" data-req><option value="">Select…</option><option>Green</option><option>Yellow</option><option>Red</option></select></div>
+        </div>
+        ${fileField("isn", "Screenshot of your overall ISN score", true)}
+      </div>
+      ${err("safety")}`);
+
+  const insurance = sec("Insurance", `
+      <div class="row2">
+        <div><label>Insurance company</label><input name="insCompany" required placeholder="e.g. Intact Insurance"></div>
+        ${isCarrier ? `<div><label>Policy number</label><input name="insPolicy" required></div>` : ""}
+      </div>
+      <div class="row2">
+        ${limitSelect("insGL", "General liability limit")}
+        ${isCarrier ? limitSelect("insAuto", "Auto liability limit") : ""}
+      </div>
+      ${isCarrier ? `
+      <div class="row2">
+        <div><label>Cargo insurance limit (CAD)</label><input name="insCargo" type="number" min="0" step="any" required placeholder="e.g. 250000"></div>
+        <div><label>Policy expiry date</label><input type="date" name="insExpiry" required></div>
+      </div>` : `
+      <div><label>Policy expiry date</label><input type="date" name="insExpiry" required></div>`}
+      ${fileField("coi", isCarrier ? "Certificate of Insurance (COI)" : "Certificate of Insurance (COI) (optional)", isCarrier)}
+      ${isCarrier ? `
+      <label class="inline-check"><input type="checkbox" name="insNotice" required> <span>My policy includes (or I will add) a 30-day notice of cancellation to OG Load Board.</span></label>
+      <label class="inline-check"><input type="checkbox" name="insAdditional"> <span>I will add OG Load Board as an additional insured when requested.</span></label>` : ""}
+      ${err("insurance")}`);
+
+  const dangerous = sec("Dangerous Goods", `
+      <div>
+        <label>Do you haul dangerous goods?</label>
+        <div class="radio-row">
+          <label class="inline-check"><input type="radio" name="dg" value="yes" required onchange="suDg(this)"> Yes</label>
+          <label class="inline-check"><input type="radio" name="dg" value="no" onchange="suDg(this)"> No</label>
+        </div>
+      </div>
+      <div class="su-sub" data-show="dg" style="display:none;">
+        <div><label>ERAP number(s), or describe your emergency response plan</label><textarea name="dgErap" data-req placeholder="e.g. ERAP 2-1840, 24h line 1-800-555-0100"></textarea></div>
+        <label class="inline-check"><input type="checkbox" name="dgTdg" data-req> <span>Our drivers who haul dangerous goods hold valid TDG certification</span></label>
+      </div>
+      ${err("dg")}`);
+
+  const certs = sec("Driver Certifications", `
+      <div>
+        <label>Certifications your drivers hold (select all your company can supply)</label>
+        <div class="check-grid">${CERT_TYPES.map(c=>`<label><input type="checkbox" name="cert" value="${esc(c)}"> ${esc(c)}</label>`).join("")}</div>
+      </div>
+      <div>
+        <label>Site orientations your drivers have completed (optional)</label>
+        <input name="orientations" placeholder="e.g. Cenovus, CNRL, Shell">
+        <div class="hint">Don't enter driver names or personal details. You'll share driver tickets directly with the customer when a load is booked.</div>
+      </div>`);
+
+  const terms = sec("Terms", `${termsCheckbox(SIGNUP_ROLE)}${err("terms")}`);
+
+  const sections = isCarrier ? [company, safety, insurance, dangerous, certs, terms]
+                 : isCustomer ? [company, insurance, terms]
+                 : [company, terms];
+
+  return `
+  <h1 class="page-title">Sign Up</h1>
+  <p class="page-sub">Create a free account. Customers post loads and request quotes; carriers list empty trucks and bid on loads; receivers see the loads headed to their site. Prototype only: details are saved in this browser and there is no password or real login yet. New accounts are reviewed by OG. ${plural(count("customer"),"customer")}, ${plural(count("carrier"),"carrier")} and ${plural(count("receiver"),"receiver")} registered here so far.</p>
+
+  <div class="tabs">
+    <button class="${isCustomer?"active":""}" onclick="setSignupRole('customer')">I'm a Customer</button>
+    <button class="${isCarrier?"active":""}" onclick="setSignupRole('carrier')">I'm a Carrier</button>
+    <button class="${isReceiver?"active":""}" onclick="setSignupRole('receiver')">I'm a Receiver</button>
+  </div>
+
+  <div class="form-card">
+    <form class="stack" onsubmit="return handleSignup(event, '${SIGNUP_ROLE}')">
+      ${sections.join("")}
       <div><button class="btn" type="submit">Create ${roleLabel} Account</button></div>
     </form>
   </div>
   `;
+}
+
+// ---- My Profile (read-only)
+function expiryBadge(dateStr){
+  if(!dateStr) return "";
+  const today = new Date(); today.setHours(0,0,0,0);
+  const days = Math.round((new Date(dateStr + "T00:00:00") - today) / 864e5);
+  if(days < 0) return `<span class="badge dg">Expired</span>`;
+  if(days <= 30) return `<span class="badge asap">${days === 0 ? "Expires today" : `Expires in ${days} day${days===1?"":"s"}`}</span>`;
+  return `<span class="badge booked">Valid</span>`;
+}
+
+function renderProfile(){
+  const a = myAccount();
+  if(!a) return `<h1 class="page-title">My Profile</h1><div class="empty-state">No ${esc(IDENTITY.role)} account found for ${esc(IDENTITY.companyName || "this company")}. Sign up to create one.</div>`;
+  const T = (k, v) => `<dt>${k}</dt><dd>${v === undefined || v === null || v === "" ? "—" : esc(v)}</dd>`;
+  const H = (k, html) => `<dt>${k}</dt><dd>${html || "—"}</dd>`;
+  const block = (title, rows) => `<div class="section-title">${title}</div><div class="activity-block"><dl class="prof">${rows}</dl></div>`;
+  const fileLink = (path, f) => !f ? "Not uploaded" :
+    `<a href="#" onclick="return openStoredFile('${a.id}','${path}')">${f.type.startsWith("image/") ? `<img class="thumb" src="${f.dataUrl}" alt=""><br>` : "📄 "}${esc(f.name)}</a>`;
+  const fmtLong = ms => ms ? new Date(ms).toLocaleDateString("en-CA", {month:"short", day:"numeric", year:"numeric"}) : "";
+  const yesNo = v => v ? "Yes" : "No";
+  const roleName = {carrier:"Carrier", customer:"Customer", receiver:"Receiver"}[a.role];
+  let html = `<h1 class="page-title">My Profile</h1><p class="page-sub">Everything ${esc(a.companyName)} submitted at sign-up. To update your documents, contact OG.</p>`;
+
+  html += block("Account", [
+    H("Status", a.status === "pending" ? `<span class="badge bidding">Pending review</span> <span style="color:var(--gray);">Submitted ${esc(fmtLong(a.submittedAt))}</span>` : `<span class="badge booked">Approved</span>`),
+    T("Account type", roleName), T("Company", a.companyName), T("Contact", a.contactName), T("Phone", a.phone), T("Email", a.email),
+    T("City", `${a.city}${a.prov ? ", " + a.prov : ""}`)
+  ].join(""));
+
+  if(a.role === "carrier"){
+    html += block("Company", [T("NSC / carrier profile number", a.nscNumber), T("Number of trucks", a.fleetSize), T("WCB account number", a.wcbNumber), T("Equipment", (a.equipment||[]).join(", "))].join(""));
+    const sp = a.safety || {programs:[]};
+    html += block("Safety program", [
+      T("Programs", (sp.programs||[]).join(", ") || ""),
+      ...(sp.cert ? [T("COR / SECOR certificate number", sp.cert.number), T("Certifying partner", sp.cert.partner), H("COR / SECOR expiry", `${esc(fmtDate(sp.cert.expiry))} ${expiryBadge(sp.cert.expiry)}`)] : []),
+      ...(sp.isn ? [T("ISN ID", sp.isn.id), T("Overall ISN grade", sp.isn.grade), H("ISN score screenshot", fileLink("safety.isn.screenshot", sp.isn.screenshot))] : [])
+    ].join(""));
+  }
+  if(a.role === "carrier" || a.role === "customer"){
+    const i = a.insurance;
+    html += block("Insurance", i ? [
+      T("Insurance company", i.company),
+      ...(a.role === "carrier" ? [T("Policy number", i.policyNumber)] : []),
+      T("General liability limit", i.glLimit),
+      ...(a.role === "carrier" ? [T("Auto liability limit", i.autoLimit), T("Cargo insurance limit", i.cargoLimit != null ? `$${Number(i.cargoLimit).toLocaleString("en-US")} CAD` : "")] : []),
+      H("Policy expiry", `${esc(fmtDate(i.expiry))} ${expiryBadge(i.expiry)}`),
+      H("Certificate of Insurance", fileLink("insurance.coi", i.coi)),
+      ...(a.role === "carrier" ? [T("30-day notice of cancellation to OG", yesNo(i.thirtyDayNotice)), T("Additional insured when requested", yesNo(i.additionalInsured))] : [])
+    ].join("") : T("Insurance", "Not provided"));
+  }
+  if(a.role === "carrier"){
+    const dg = a.dangerousGoods;
+    html += block("Dangerous goods", dg ? [T("Hauls dangerous goods", yesNo(dg.haul)), ...(dg.haul ? [T("ERAP / emergency response plan", dg.erap), T("Drivers hold valid TDG certification", yesNo(dg.tdgCertified))] : [])].join("") : T("Dangerous goods", "Not provided"));
+    html += block("Driver certifications", [T("Certifications the company can supply", (a.certs||[]).join(", ")), T("Site orientations completed", a.orientations)].join(""));
+  }
+  if(a.role === "customer") html += block("Company", [T("Typically ships", a.freightType), T("Loads per month", a.volume), T("Equipment usually needed", (a.equipment||[]).join(", "))].join(""));
+  if(a.role === "receiver") html += block("Site", [T("Site / facility or LSD", a.siteName), T("Orientation / access requirements", a.siteAccess)].join(""));
+  html += block("Terms", T("Terms & Conditions (draft)", a.terms ? `Agreed ${fmtLong(a.terms.at)}` : "Not recorded"));
+  return html;
 }
 
 function renderActivity(){
@@ -1728,35 +2102,88 @@ function setSignupRole(r){ SIGNUP_ROLE = r; render(); }
 
 function handleSignup(e, role){
   e.preventDefault();
-  const f = e.target;
-  const err = f.querySelector("#signupError");
-  const equipment = [...f.querySelectorAll('input[name="equipment"]:checked')].map(i=>i.value);
-  const email = f.elements["email"].value.trim().toLowerCase();
+  const f = e.target, bad = [], errs = {};
+  const topErr = f.querySelector("#signupError");
+  f.querySelectorAll("[data-err]").forEach(el=>{ el.textContent = ""; });
+  topErr.textContent = "";
+  const fail = (section, msg, el) => { if(!errs[section]) errs[section] = msg; if(el) bad.push(el); };
+  const v = n => f.elements[n] ? String(f.elements[n].value).trim() : "";
+  const checked = n => [...f.querySelectorAll(`input[name="${n}"]:checked`)].map(i=>i.value);
+  const fileOf = key => f.querySelector(`.filefield[data-file="${key}"]`)._file || null;
+  const fileInput = key => f.querySelector(`.filefield[data-file="${key}"] input[type="file"]`);
+  const email = v("email").toLowerCase();
+  const equipment = checked("equipment");
 
-  if(role==="carrier" && equipment.length===0){ err.textContent = "Select at least one equipment type."; return false; }
-  if(DATA.accounts.some(a=>a.role===role && a.email===email)){ err.textContent = `That email is already registered as a ${role}.`; return false; }
+  // company
+  if(role === "carrier" && equipment.length === 0) { topErr.textContent = "Select at least one equipment type."; bad.push(f.querySelector('input[name="equipment"]')); }
+  else if(DATA.accounts.some(a=>a.role===role && a.email===email)){ topErr.textContent = `That email is already registered as a ${role}.`; bad.push(f.elements["email"]); }
+
+  const programs = checked("program");
+  const hasCorSecor = programs.includes("COR") || programs.includes("SECOR"), hasIsn = programs.includes("ISNetworld");
+  if(role === "carrier"){
+    // safety program
+    if(!hasCorSecor && !hasIsn) fail("programs", "OG requires COR, SECOR or ISNetworld — contact us if you're working toward one.", f.querySelector('input[name="program"]'));
+    if(hasCorSecor){
+      if(!v("corNumber")) fail("safety", "Enter your COR / SECOR certificate number.", f.elements["corNumber"]);
+      else if(!v("corExpiry")) fail("safety", "Enter your COR / SECOR expiry date.", f.elements["corExpiry"]);
+    }
+    if(hasIsn){
+      if(!v("isnGrade")) fail("safety", "Choose your overall ISN grade.", f.elements["isnGrade"]);
+      else if(!fileOf("isn")) fail("safety", "Upload a screenshot of your overall ISN score.", fileInput("isn"));
+    }
+  }
+  if(role === "carrier" || role === "customer"){
+    // insurance
+    const need = role === "carrier"
+      ? [["insCompany","Enter your insurance company."],["insPolicy","Enter your policy number."],["insGL","Choose your general liability limit."],["insAuto","Choose your auto liability limit."],["insCargo","Enter your cargo insurance limit."],["insExpiry","Enter your policy expiry date."]]
+      : [["insCompany","Enter your insurance company."],["insGL","Choose your general liability limit."],["insExpiry","Enter your policy expiry date."]];
+    for(const [n, msg] of need){ if(!v(n)){ fail("insurance", msg, f.elements[n]); break; } }
+    if(role === "carrier"){
+      if(!errs.insurance && !(Number(v("insCargo")) >= 0)) fail("insurance", "Enter your cargo insurance limit.", f.elements["insCargo"]);
+      if(!errs.insurance && !fileOf("coi")) fail("insurance", "Upload your Certificate of Insurance (COI).", fileInput("coi"));
+      if(!errs.insurance && !f.elements["insNotice"].checked) fail("insurance", "Please confirm the 30-day notice of cancellation.", f.elements["insNotice"]);
+    }
+  }
+  if(role === "carrier"){
+    // dangerous goods
+    const dg = v("dg");
+    if(!dg) fail("dg", "Tell us whether you haul dangerous goods.", f.querySelector('input[name="dg"]'));
+    else if(dg === "yes"){
+      if(!v("dgErap")) fail("dg", "Enter your ERAP number(s) or describe your emergency response plan.", f.elements["dgErap"]);
+      else if(!f.elements["dgTdg"].checked) fail("dg", "Confirm your drivers hold valid TDG certification.", f.elements["dgTdg"]);
+    }
+  }
+  if(!f.elements["terms"].checked) fail("terms", "Please agree to the Terms & Conditions.", f.elements["terms"]);
+
+  Object.keys(errs).forEach(k=>{ f.querySelector(`[data-err="${k}"]`).textContent = errs[k]; });
+  if(bad.length){ focusFirstBad(bad); return false; }
 
   const citySelect = f.elements["city"];
   const account = {
     role,
-    companyName: f.elements["companyName"].value.trim(),
-    contactName: f.elements["contactName"].value.trim(),
-    phone: f.elements["phone"].value.trim(),
-    email,
-    city: citySelect.value,
-    prov: citySelect.selectedOptions[0].getAttribute("data-prov")
+    companyName: v("companyName"), contactName: v("contactName"), phone: v("phone"), email,
+    city: citySelect.value, prov: citySelect.selectedOptions[0].getAttribute("data-prov"),
+    terms: {accepted:true, at:Date.now()}
   };
-  if(role==="carrier"){
+  if(role === "carrier"){
     account.equipment = equipment;
-    account.nscNumber = f.elements["nscNumber"].value.trim();
-    account.fleetSize = f.elements["fleetSize"].value;
-  } else if(role==="customer"){
+    account.nscNumber = v("nscNumber"); account.fleetSize = v("fleetSize"); account.wcbNumber = v("wcbNumber");
+    account.safety = {
+      programs,
+      cert: hasCorSecor ? {number:v("corNumber"), partner:v("corPartner"), expiry:v("corExpiry")} : null,
+      isn: hasIsn ? {id:v("isnId"), grade:v("isnGrade"), screenshot:fileOf("isn")} : null
+    };
+    account.insurance = {company:v("insCompany"), policyNumber:v("insPolicy"), glLimit:v("insGL"), autoLimit:v("insAuto"), cargoLimit:Number(v("insCargo")), expiry:v("insExpiry"),
+      coi:fileOf("coi"), thirtyDayNotice:true, additionalInsured:f.elements["insAdditional"].checked};
+    account.dangerousGoods = v("dg") === "yes" ? {haul:true, erap:v("dgErap"), tdgCertified:true} : {haul:false, erap:"", tdgCertified:false};
+    account.certs = checked("cert");
+    account.orientations = v("orientations");
+  } else if(role === "customer"){
     account.equipment = equipment;
-    account.freightType = f.elements["freightType"].value.trim();
-    account.volume = f.elements["volume"].value;
+    account.freightType = v("freightType"); account.volume = v("volume");
+    account.insurance = {company:v("insCompany"), glLimit:v("insGL"), expiry:v("insExpiry"), coi:fileOf("coi")};
   } else {
-    account.siteName = f.elements["siteName"].value.trim();
-    account.siteAccess = f.elements["siteAccess"].value.trim();
+    account.siteName = v("siteName"); account.siteAccess = v("siteAccess");
   }
   signUp(account);
   return false;
@@ -1769,7 +2196,7 @@ function acceptBidFromUI(bidId){
 
 // ---------------- Root render ----------------
 function render(){
-  const viewFns = { board: renderBoard, requests: renderRequests, "post-truck": renderPostTruck, "post-load": renderPostLoad, activity: renderActivity, signup: renderSignup };
+  const viewFns = { board: renderBoard, requests: renderRequests, "post-truck": renderPostTruck, "post-load": renderPostLoad, activity: renderActivity, signup: renderSignup, profile: renderProfile };
   const app = document.getElementById("app");
   // The search box re-renders on every keystroke; keep focus and caret so typing isn't interrupted.
   const a = document.activeElement;

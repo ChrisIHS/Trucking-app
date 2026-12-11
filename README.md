@@ -66,6 +66,18 @@ Customers see each bid's truck type, permit billing, a "Different equipment" bad
 
 Browser data was bumped to `backhaulLoadBoard_data_v6`. Older bids show as "Not specified" with no acknowledgment record.
 
+## Sign-up & vetting
+
+Sign-up collects safety and insurance details. This step only collects and displays them: nothing is blocked yet, and admin approval, expiry alerts and certification matching come later.
+
+- **Carriers** fill in sections for Company (plus an optional WCB account number), Safety Program, Insurance, Dangerous Goods, Driver Certifications and Terms. At least one of COR, SECOR or ISNetworld is required. COR/SECOR asks for a certificate number and expiry date; ISNetworld asks for a grade and a screenshot of the overall score. Insurance asks for the insurer, policy number, general liability, auto liability and cargo limits, expiry, a Certificate of Insurance upload and a required 30-day notice of cancellation box. Dangerous goods = Yes asks for ERAP details and TDG confirmation. Driver names are never collected.
+- **Customers** add an Insurance section (insurer, general liability limit, expiry, optional COI) and **Receivers** add only the Terms box. All roles agree to draft Terms & Conditions, which open in a popup (clearly marked as a draft for legal review).
+- New accounts are saved as **pending review**: the header shows a yellow "Pending review" chip instead of "✓ Registered", and posting and bidding still work. Seeded accounts are approved, and older saved accounts are treated as approved.
+- **My Profile** (side nav, once the company has an account) shows everything submitted, with working links to uploaded files and expiry badges on the COR/SECOR and insurance dates (green Valid, orange when 30 days or less, red Expired). It is read-only for now: to update documents, contact OG.
+- **Uploads are temporary** and live in the browser's storage (about 5 MB): images are shrunk to 1400 px and saved as JPEG, PDFs over 750 KB are refused, and if storage fills up a toast says so. File storage moves to the database in Step 6.
+
+Browser data was bumped to `backhaulLoadBoard_data_v7`.
+
 ## Limits of the prototype
 
 Data is stored in the browser's `localStorage`, so it resets per-browser and there's no real backend or persistence across devices. There's no password or real login. This is for concept validation and demoing the marketplace flow, not production use.
