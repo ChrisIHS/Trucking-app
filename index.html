@@ -129,6 +129,25 @@
   .stoplist li:first-child{border-top:none;}
   .stop-tag{flex:0 0 150px;font-weight:700;color:var(--navy);font-size:11.5px;text-transform:uppercase;letter-spacing:.2px;}
   .stop-note{color:var(--gray);}
+  /* load details */
+  .ld{display:flex;flex-direction:column;gap:14px;}
+  .radio-row{display:flex;gap:16px;flex-wrap:wrap;}
+  form.stack .wt, form.stack .dims{display:flex;gap:8px;align-items:center;}
+  form.stack .wt input, form.stack .dims input{flex:1;min-width:0;width:auto;}
+  form.stack .wt select{width:90px;flex:0 0 auto;}
+  form.stack .dims select{width:80px;flex:0 0 auto;}
+  .dims .x{color:var(--gray);font-weight:700;}
+  .ld-error:empty{display:none;}
+  .chips{display:flex;flex-wrap:wrap;gap:5px;margin:0 0 10px;}
+  .badge.asap{background:#fdf1de;color:var(--accent-dark);}
+  .badge.dg{background:#f4e6e6;color:var(--red);}
+  .badge.info{background:#e7f0fb;color:#1a5fa8;}
+  .chip{font-size:11px;font-weight:600;background:#eef3f8;color:var(--navy);padding:3px 9px;border-radius:20px;}
+  .req-sum{background:#f8f9fb;border:1px solid var(--border);border-radius:8px;padding:10px 12px;margin-bottom:16px;font-size:12.5px;}
+  .req-sum h4{margin:0 0 6px;font-size:12px;text-transform:uppercase;letter-spacing:.4px;color:var(--navy);}
+  .req-sum dl{margin:0;display:grid;grid-template-columns:120px 1fr;gap:4px 10px;}
+  .req-sum dt{color:var(--gray);font-weight:600;}
+  .req-sum dd{margin:0;color:#222;word-break:break-word;}
   @media (max-width:760px){
     .layout{flex-direction:column;}
     nav.side{width:100%;display:flex;overflow-x:auto;padding:8px;}
@@ -160,22 +179,38 @@ const CITIES = [
   {city:"Estevan", prov:"SK"}, {city:"Moose Jaw", prov:"SK"}, {city:"Swift Current", prov:"SK"}
 ];
 
+const ASAP_PREMIUM_PCT = 40; // rush premium shown on the ASAP hint; change it here only
+const CERTS = ["First Aid", "H2S Alive", "WHMIS", "TDG", "CSO (Common Safety Orientation)", "Fall Protection"];
+const EQUIP_UNSURE = "Not sure — OG will advise";
+const EQUIP_OTHER = "Other (describe)";
+// Load requests can also say "not sure" or "other". Trucks and sign-up keep using EQUIPMENT_TYPES alone.
+const LOAD_EQUIPMENT_OPTIONS = [...EQUIPMENT_TYPES, EQUIP_UNSURE, EQUIP_OTHER];
 const MAX_STOPS = 20;
 const LOC_TYPES = [{key:"address", label:"Address / City"}, {key:"lsd", label:"LSD"}, {key:"latlong", label:"Lat / Long"}];
 const STOP_TYPES = ["Pickup", "Drop-off", "Pickup & Drop-off"];
 const LSD_ERROR = "LSD should look like 06-12-085-07W4";
 
-// v4: locations became objects and stops became a list. New data key so v3 browser data isn't reused.
-const STORE_KEY = "backhaulLoadBoard_data_v4";
+// v5: load requests gained dates, weight/dimensions, certifications and DG/permit/RUA fields. New data key so v4 browser data isn't reused.
+const STORE_KEY = "backhaulLoadBoard_data_v5";
 const IDENTITY_KEY = "backhaulLoadBoard_identity_v3";
 
 function uid(prefix){ return prefix + "_" + Date.now().toString(36) + Math.random().toString(36).slice(2,7); }
 function todayPlus(days){ const d=new Date(); d.setDate(d.getDate()+days); return d.toISOString().slice(0,10); }
+// "Dec 14" (the year is added only when it isn't the current one)
+function fmtShort(s){
+  if(!s) return "—";
+  const d = new Date(s+"T00:00:00");
+  return d.toLocaleDateString("en-CA", d.getFullYear()===new Date().getFullYear() ? {month:"short",day:"numeric"} : {month:"short",day:"numeric",year:"numeric"});
+}
+function localToday(){ const d=new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`; }
 function fmtDate(s){ if(!s) return "—"; const d=new Date(s+"T00:00:00"); return d.toLocaleDateString("en-CA",{month:"short",day:"numeric",year:"numeric"}); }
 
 function seedData(){
   const A = text => ({type:"address", text, lat:null, lng:null});
   const L = text => ({type:"lsd", text, lat:null, lng:null});
+  const W = (value, unit="lbs") => ({value, unit});
+  const D = (l, w, h, unit="ft") => ({l, w, h, unit});
+  const LD = o => ({...loadDefaults(), ...o}); // fills in every load-detail field the sample doesn't set
   const trucks = [
     {id:uid("trk"), carrierName:"Northline Freight Ltd.", equipment:"Dry Van", from:A("Calgary, AB"), stops:[], to:A("Edmonton, AB"), availFrom:todayPlus(1), availTo:todayPlus(4), notes:"53' dry van, tandem drive, air-ride. Prefer loads heading north or west.", status:"available"},
     {id:uid("trk"), carrierName:"Prairie Sky Transport", equipment:"Flatbed", from:A("Regina, SK"), stops:[], to:A("Calgary, AB"), availFrom:todayPlus(2), availTo:todayPlus(5), notes:"48' flatbed w/ tarps &amp; chains. Steel or lumber experience.", status:"available"},
@@ -188,10 +223,14 @@ function seedData(){
   ];
 
   const openRequests = [
-    {id:uid("req"), type:"open", customerName:"Alta Building Supply", pickup:A("Edmonton, AB"), stops:[], delivery:A("Fort McMurray, AB"), pickupDate:todayPlus(3), equipment:"Dry Van", weight:"18,000 lbs", notes:"Palletized building materials, dock-to-dock, tailgate not required.", status:"open"},
-    {id:uid("req"), type:"open", customerName:"Western Ag Co-op", pickup:A("Regina, SK"), stops:[], delivery:A("Calgary, AB"), pickupDate:todayPlus(4), equipment:"Flatbed", weight:"32,000 lbs", notes:"Bagged seed on pallets, tarp required.", status:"open"},
-    {id:uid("req"), type:"open", customerName:"Coastal Building Products", pickup:A("Vancouver, BC"), stops:[], delivery:A("Kelowna, BC"), pickupDate:todayPlus(2), equipment:"Hot Shot", weight:"6,000 lbs", notes:"Time-sensitive fixtures for a job site, needs to arrive same day.", status:"open"},
-    {id:uid("req"), type:"open", customerName:"Cenovus Energy", pickupCompany:"Pacesetter Rentals", receiverName:"Cenovus – Christina Lake", pickup:A("Edmonton, AB"), stops:[], delivery:A("Fort McMurray, AB"), pickupDate:todayPlus(3), equipment:"Winch Truck", weight:"12,000 lbs", notes:"Rental equipment picked up from Pacesetter, delivered to the Christina Lake site. Site orientation required.", status:"open"},
+    {id:uid("req"), type:"open", customerName:"Alta Building Supply", pickup:A("Edmonton, AB"), stops:[], delivery:A("Fort McMurray, AB"),
+      ...LD({estPickupDate:todayPlus(3), estDeliveryDate:todayPlus(4), firmDate:"pickup", equipment:"Dry Van", weight:W(18000), dimensions:D(40, 8.5, 9), requiredCerts:["First Aid"], notes:"Palletized building materials, dock-to-dock, tailgate not required."}), status:"open"},
+    {id:uid("req"), type:"open", customerName:"Western Ag Co-op", pickup:A("Regina, SK"), stops:[], delivery:A("Calgary, AB"),
+      ...LD({estPickupDate:todayPlus(4), estDeliveryDate:todayPlus(6), firmDate:"delivery", equipment:"Flatbed", weight:W(32000), dimensions:D(48, 8.5, 8), notes:"Bagged seed on pallets, tarp required."}), status:"open"},
+    {id:uid("req"), type:"open", customerName:"Coastal Building Products", pickup:A("Vancouver, BC"), stops:[], delivery:A("Kelowna, BC"),
+      ...LD({asap:true, estPickupDate:localToday(), equipment:"Hot Shot", weight:W(6000), dimensions:D(12, 6, 5), notes:"Time-sensitive fixtures for a job site, needs to arrive same day."}), status:"open"},
+    {id:uid("req"), type:"open", customerName:"Cenovus Energy", pickupCompany:"Pacesetter Rentals", receiverName:"Cenovus – Christina Lake", pickup:A("Edmonton, AB"), stops:[], delivery:A("Fort McMurray, AB"),
+      ...LD({estPickupDate:todayPlus(3), estDeliveryDate:todayPlus(4), equipment:"Winch Truck", weight:W(12000), dimensions:D(20, 8, 8), requiredCerts:["First Aid","H2S Alive","CSO (Common Safety Orientation)"], siteOrientation:"Cenovus site orientation", notes:"Rental equipment picked up from Pacesetter, delivered to the Christina Lake site."}), status:"open"},
     {id:uid("req"), type:"open", customerName:"Ridgeline Energy Services", pickupCompany:"", receiverName:"Ridgeline Energy Services", pickup:A("10725 178 St NW, Edmonton, AB"),
       stops:[
         {location:A("Nisku Yard, 1502 8 St, Nisku, AB"), stopType:"Pickup & Drop-off", note:"swap fishing tools"},
@@ -199,11 +238,31 @@ function seedData(){
         {location:L("11-09-079-09W4"), stopType:"Pickup", note:"pick up returned lubricator"},
         {location:L("06-12-085-07W4"), stopType:"Drop-off", note:"drop BOP stack"}
       ],
-      delivery:L("14-30-092-06W4"), pickupDate:todayPlus(4), equipment:"Winch Truck", weight:"22,000 lbs", notes:"Downhole tool run across several lease sites. Site orientation required at each LSD.", status:"open"},
+      delivery:L("14-30-092-06W4"),
+      ...LD({estPickupDate:todayPlus(4), estDeliveryDate:todayPlus(6), firmDate:"pickup", equipment:"Winch Truck", weight:W(22000), dimensions:D(32, 9, 10.5), requiredCerts:["First Aid","H2S Alive","CSO (Common Safety Orientation)","Fall Protection"], permits:"yes", roadUseAgreement:"yes", ruaNotes:"RUA #RD-2291, lease road north of Twp 85", notes:"Downhole tool run across several lease sites. Site orientation required at each LSD."}), status:"open"},
+    {id:uid("req"), type:"open", customerName:"Northern Fluids & Chemicals", pickup:A("Edmonton, AB"), stops:[], delivery:A("Fort McMurray, AB"),
+      ...LD({estPickupDate:todayPlus(2), estDeliveryDate:todayPlus(3), firmDate:"delivery", equipment:"Dry Van", weight:W(15000), dimensions:D(40, 8, 8.5), requiredCerts:["TDG","H2S Alive","First Aid"], dangerousGoods:true, dgClassUn:"Class 3 / UN1993", erapNumber:"ERP 2-0123", permits:"no", notes:"Palletized drummed solvents. Placards supplied by shipper."}), status:"open"},
+    {id:uid("req"), type:"open", customerName:"Peace Country Drilling", pickup:A("Grande Prairie, AB"), stops:[], delivery:A("Fort St. John, BC"),
+      ...LD({estPickupDate:todayPlus(5), estDeliveryDate:todayPlus(6), equipment:EQUIP_OTHER, equipmentOther:"Bed truck with a tri-axle combo", weight:W(9500, "kg"), dimensions:D(6.5, 2.4, 2.8, "m"), requiredCerts:["H2S Alive","WHMIS"], permits:"unsure", notes:"Drill stem and mud tanks. Will need a bed truck plus a tri-axle trailer."}), status:"open"},
   ];
 
-  const bids = [];
+    const bids = [];
   saveData({trucks, requests: openRequests, bids, accounts: []});
+}
+
+// Every load-detail field with a sensible default. Used by migration and the seed.
+function loadDefaults(){
+  return {asap:false, estPickupDate:"", estDeliveryDate:"", firmDate:"none", weight:null, dimensions:null,
+          equipmentOther:"", requiredCerts:[], otherCerts:"", siteOrientation:"",
+          dangerousGoods:false, dgClassUn:"", erapNumber:"", permits:"unsure", roadUseAgreement:"unsure", ruaNotes:""};
+}
+
+// "18,000 lbs" -> {value:18000, unit:"lbs"}; null when it can't be read confidently.
+function parseOldWeight(str){
+  const m = String(str||"").trim().match(/^([\d,]+(?:\.\d+)?)\s*(lbs?|kgs?)$/i);
+  if(!m) return null;
+  const value = parseFloat(m[1].replace(/,/g, ""));
+  return value > 0 ? {value, unit: /^kg/i.test(m[2]) ? "kg" : "lbs"} : null;
 }
 
 // Turn an old string location (or anything else) into the location object shape.
@@ -228,6 +287,17 @@ function migrateData(d){
     r.stops = (Array.isArray(r.stops) ? r.stops : []).map(st=>({location:toLoc(st.location), stopType:st.stopType||"Drop-off", note:st.note||""}));
     if(r.via) r.stops.unshift({location:toLoc(r.via), stopType:"Drop-off", note:""});
     delete r.via;
+    // v5 load details
+    if(r.estPickupDate === undefined) r.estPickupDate = r.pickupDate || "";
+    delete r.pickupDate;
+    const defaults = loadDefaults();
+    Object.keys(defaults).forEach(k=>{ if(r[k] === undefined) r[k] = defaults[k]; });
+    if(typeof r.weight === "string"){
+      const parsed = parseOldWeight(r.weight), text = r.weight.trim();
+      if(!parsed && text) r.notes = (r.notes ? r.notes + " " : "") + `Weight: ${text}.`;
+      r.weight = parsed;
+    }
+    if(!r.equipment) r.equipment = EQUIP_UNSURE;
   });
 }
 
@@ -296,8 +366,7 @@ function postLoadRequest(form){
   DATA.requests.push({
     id: uid("req"), type:"open", customerName: form.customerName,
     pickupCompany: form.pickupCompany || "", receiverName: form.receiverName || form.customerName, pickup: form.pickup,
-    stops: form.stops || [], delivery: form.delivery, pickupDate: form.pickupDate, equipment: form.equipment,
-    weight: form.weight || "", notes: form.notes || "", status:"open"
+    stops: form.stops || [], delivery: form.delivery, ...form.details, status:"open"
   });
   saveData(DATA);
   IDENTITY = {role:"customer", companyName: form.customerName}; saveIdentity(IDENTITY);
@@ -309,8 +378,8 @@ function requestQuoteOnTruck(truck, form){
   DATA.requests.push({
     id: uid("req"), type:"direct", truckId: truck.id, customerName: form.customerName,
     pickupCompany: form.pickupCompany || "", receiverName: form.receiverName || form.customerName,
-    pickup: {...truck.from}, stops: form.stops || [], delivery: form.delivery, pickupDate: form.pickupDate,
-    equipment: truck.equipment, weight: form.weight || "", notes: form.notes || "", status:"open"
+    pickup: {...truck.from}, stops: form.stops || [], delivery: form.delivery, ...form.details,
+    equipment: truck.equipment, status:"open"
   });
   saveData(DATA);
   IDENTITY = {role:"customer", companyName: form.customerName}; saveIdentity(IDENTITY);
@@ -649,6 +718,246 @@ function statusBadge(r){
 
 const VIEW_ONLY_NOTE = `<span class="view-only">Receivers can view only</span>`;
 
+// ---------------- Load details: display helpers ----------------
+function equipLabel(r){ return r.equipment === EQUIP_OTHER ? `Other: ${r.equipmentOther || "(not described)"}` : r.equipment; }
+
+// "ASAP" or "Est. pickup Dec 14 (firm) · Est. delivery Dec 16"
+function dateLine(r){
+  if(r.asap) return "ASAP";
+  const parts = [];
+  if(r.estPickupDate) parts.push(`Est. pickup ${fmtShort(r.estPickupDate)}${r.firmDate==="pickup"?" (firm)":""}`);
+  if(r.estDeliveryDate) parts.push(`Est. delivery ${fmtShort(r.estDeliveryDate)}${r.firmDate==="delivery"?" (firm)":""}`);
+  return parts.join(" · ") || "Dates not set";
+}
+function weightText(r){ return r.weight ? `${Number(r.weight.value).toLocaleString("en-US")} ${r.weight.unit}` : ""; }
+function dimsText(r){ const d = r.dimensions; return d ? `${d.l} × ${d.w} × ${d.h} ${d.unit}` : ""; }
+function sizeText(r){ return [weightText(r), dimsText(r)].filter(Boolean).join(" · "); }
+const shortCert = c => c.replace(/\s*\(.*\)$/, "");
+const YES_NO_UNSURE = {yes:"Yes", no:"No", unsure:"Not sure"};
+
+// Small badges: ASAP, Dangerous Goods, Permits, RUA, and one chip per required cert.
+function detailBadges(r){
+  const b = [];
+  if(r.asap) b.push(`<span class="badge asap">ASAP</span>`);
+  if(r.dangerousGoods) b.push(`<span class="badge dg">Dangerous Goods</span>`);
+  if(r.permits === "yes" || r.permits === "unsure") b.push(`<span class="badge info">Permits: ${YES_NO_UNSURE[r.permits]}</span>`);
+  if(r.roadUseAgreement === "yes") b.push(`<span class="badge info">RUA</span>`);
+  (r.requiredCerts||[]).forEach(c=>b.push(`<span class="chip">${esc(shortCert(c))}</span>`));
+  return b.join("");
+}
+// Weight/dimensions line plus the badges, for cards and activity blocks.
+function detailsBlock(r){
+  const size = sizeText(r), badges = detailBadges(r);
+  return (size ? `<div class="meta" style="margin-bottom:6px;">${esc(size)}</div>` : "") + (badges ? `<div class="chips">${badges}</div>` : "");
+}
+
+// Everything a carrier needs to see before bidding.
+function loadRequirementsHtml(r){
+  const none = "—";
+  const row = (k, v) => `<dt>${k}</dt><dd>${v ? esc(v) : none}</dd>`;
+  return `
+  <div class="req-sum">
+    <h4>Load Requirements</h4>
+    <dl>
+      ${row("Dates", dateLine(r) + (r.asap ? ` (rush premium ${ASAP_PREMIUM_PCT}%)` : ""))}
+      ${row("Equipment", equipLabel(r))}
+      ${row("Weight", weightText(r))}
+      ${row("Dimensions (L × W × H)", dimsText(r))}
+      ${row("Required certs", (r.requiredCerts||[]).join(", ") || "None selected")}
+      ${row("Other certs", r.otherCerts)}
+      ${row("Site orientation", r.siteOrientation)}
+      ${row("Dangerous goods", r.dangerousGoods ? ["Yes", r.dgClassUn && `Class/UN: ${r.dgClassUn}`, r.erapNumber && `ERAP: ${r.erapNumber}`].filter(Boolean).join(" · ") : "No")}
+      ${row("Permits", YES_NO_UNSURE[r.permits] || "Not sure")}
+      ${row("Road use agreement", (YES_NO_UNSURE[r.roadUseAgreement] || "Not sure") + (r.roadUseAgreement==="yes" && r.ruaNotes ? ` — ${r.ruaNotes}` : ""))}
+      ${row("Notes", r.notes)}
+    </dl>
+  </div>`;
+}
+
+// ---------------- Load details: form fields (shared by Post a Load Request and Request a Quote) ----------------
+function radios(name, opts, def, onchange){
+  return `<div class="radio-row">${opts.map(([v, l])=>`<label class="inline-check"><input type="radio" name="${name}" value="${v}"${v===def?" checked":""}${onchange?` onchange="${onchange}(this)"`:""}> ${l}</label>`).join("")}</div>`;
+}
+
+// ctx: {kind:"post"} or {kind:"quote", truck}. In a quote the equipment is fixed to the truck.
+function loadDetailsFields(ctx){
+  const quote = ctx.kind === "quote";
+  const pickDefault = quote ? ctx.truck.availFrom : todayPlus(2);
+  return `
+  <div class="ld" data-kind="${ctx.kind}">
+    <div>
+      <label>Dates</label>
+      <label class="inline-check"><input type="checkbox" data-ld="asap" onchange="ldAsap(this)"> ASAP</label>
+      <div class="hint">ASAP requests carry a rush premium (currently ${ASAP_PREMIUM_PCT}%)</div>
+    </div>
+    <div data-show="dates" class="ld">
+      <div class="row2">
+        <div><label>Estimated Pickup Date</label><input type="date" data-ld="estPickup" value="${pickDefault}"></div>
+        <div><label>Estimated Delivery Date</label><input type="date" data-ld="estDelivery"></div>
+      </div>
+      <div><label>Which date is firm?</label>${radios("ld_firm", [["pickup","Pickup"],["delivery","Delivery"],["none","Neither"]], "none")}</div>
+      <div class="form-error ld-error" data-err="dates"></div>
+    </div>
+
+    <div>
+      <label>Approx. Weight</label>
+      <div class="wt"><input type="number" step="any" data-ld="weight" required placeholder="e.g. 18000"><select data-ld="weightUnit"><option>lbs</option><option>kg</option></select></div>
+      <div class="hint">Approximate is fine</div>
+      <div class="form-error ld-error" data-err="weight"></div>
+    </div>
+    <div>
+      <label>Approx. Dimensions (Length × Width × Height)</label>
+      <div class="dims">
+        <input type="number" step="any" data-ld="dimL" required placeholder="L"><span class="x">×</span>
+        <input type="number" step="any" data-ld="dimW" required placeholder="W"><span class="x">×</span>
+        <input type="number" step="any" data-ld="dimH" required placeholder="H">
+        <select data-ld="dimUnit"><option>ft</option><option>m</option></select>
+      </div>
+      <div class="hint">Approximate is fine</div>
+      <div class="form-error ld-error" data-err="dims"></div>
+    </div>
+
+    ${quote ? `
+    <div>
+      <label>Equipment Type (set by this truck)</label>
+      <input data-ld="equipmentFixed" readonly value="${escapeAttr(ctx.truck.equipment)}">
+    </div>` : `
+    <div>
+      <label>Equipment Needed</label>
+      <select data-ld="equipment" onchange="ldEquip(this)">${LOAD_EQUIPMENT_OPTIONS.map(e=>`<option value="${esc(e)}">${esc(e)}</option>`).join("")}</select>
+      <div data-show="equipOther" style="display:none;margin-top:10px;">
+        <label>Describe the equipment needed</label>
+        <input data-ld="equipmentOther" placeholder="e.g. bed truck, tri-axle combo">
+        <div class="form-error ld-error" data-err="equipOther"></div>
+      </div>
+      <div class="hint">Cranes are not available through OG Load Board.</div>
+    </div>`}
+
+    <div>
+      <label>Driver certifications required at site</label>
+      <div class="check-grid">${CERTS.map(c=>`<label><input type="checkbox" data-ld="cert" value="${esc(c)}" onchange="ldCert(this)"> ${esc(c)}</label>`).join("")}</div>
+      <div class="hint" data-show="tdgHint" style="display:none;">TDG certification is required for dangerous goods</div>
+    </div>
+    <div><label>Other certifications (optional)</label><input data-ld="otherCerts" placeholder="e.g. Ground Disturbance Level 2"></div>
+    <div><label>Site orientation required (e.g. Cenovus site orientation) (optional)</label><input data-ld="siteOrientation" placeholder="e.g. Cenovus site orientation"></div>
+
+    <div>
+      <label>Dangerous Goods</label>
+      ${radios("ld_dg", [["yes","Yes"],["no","No"]], "no", "ldDg")}
+      <div data-show="dg" style="display:none;margin-top:10px;">
+        <div class="row2">
+          <div><label>TDG class / UN number (optional)</label><input data-ld="dgClassUn" placeholder="e.g. Class 3 / UN1993"></div>
+          <div><label>ERAP number (if applicable)</label><input data-ld="erapNumber" placeholder="e.g. ERP 2-0123"></div>
+        </div>
+      </div>
+    </div>
+
+    <div>
+      <label>Might this load need permits (overweight / over-dimension)?</label>
+      ${radios("ld_permits", [["yes","Yes"],["no","No"],["unsure","Not sure"]], "unsure")}
+      <div class="hint">Permitting is handled by the carrier and billed as cost plus permits.</div>
+    </div>
+
+    <div>
+      <label>Is there a road use agreement on this route or site?</label>
+      ${radios("ld_rua", [["yes","Yes"],["no","No"],["unsure","Not sure"]], "unsure", "ldRua")}
+      <div class="hint">If yes, the carrier must carry a copy on every load.</div>
+      <div data-show="rua" style="display:none;margin-top:10px;">
+        <label>RUA reference / notes (optional)</label>
+        <input data-ld="ruaNotes" placeholder="e.g. RUA #RD-2291">
+      </div>
+    </div>
+
+    <div>
+      <label>Notes</label>
+      <textarea name="notes" data-ld="notes" placeholder="Load details, loading/unloading, tarping, site access, anything else the carrier should know"></textarea>
+    </div>
+  </div>`;
+}
+
+// Conditional fields are shown and hidden by toggling display (never render(), which would wipe what was typed).
+const ldRoot = el => el.closest(".ld[data-kind]");
+const ldShow = (root, name, on) => { const e = root.querySelector(`[data-show="${name}"]`); if(e) e.style.display = on ? "" : "none"; };
+
+function ldAsap(cb){
+  const root = ldRoot(cb);
+  ldShow(root, "dates", !cb.checked);
+  root.querySelector('[data-err="dates"]').textContent = "";
+}
+function ldEquip(sel){
+  const root = ldRoot(sel), other = sel.value === EQUIP_OTHER;
+  ldShow(root, "equipOther", other);
+  const input = root.querySelector('[data-ld="equipmentOther"]');
+  input.required = other;
+  if(other) input.focus(); else root.querySelector('[data-err="equipOther"]').textContent = "";
+}
+function ldCert(cb){ if(cb.value === "TDG") delete cb.dataset.auto; } // a manual change means we stop managing it
+function ldDg(radio){
+  const root = ldRoot(radio), yes = radio.value === "yes";
+  ldShow(root, "dg", yes);
+  ldShow(root, "tdgHint", yes);
+  const tdg = root.querySelector('[data-ld="cert"][value="TDG"]');
+  if(yes && !tdg.checked){ tdg.checked = true; tdg.dataset.auto = "1"; }
+  if(!yes && tdg.dataset.auto === "1"){ tdg.checked = false; delete tdg.dataset.auto; }
+}
+function ldRua(radio){ ldShow(ldRoot(radio), "rua", radio.value === "yes"); }
+
+// Read and validate the load-detail fields. Errors show inline and are recorded in `bad`.
+function readLoadDetails(root, bad){
+  const q = sel => root.querySelector(sel);
+  const val = k => q(`[data-ld="${k}"]`).value.trim();
+  const radio = n => q(`input[name="${n}"]:checked`).value;
+  const fail = (name, msg, el) => { q(`[data-err="${name}"]`).textContent = msg; bad.push(el); };
+  root.querySelectorAll(".ld-error").forEach(e=>{ e.textContent = ""; });
+  const d = {};
+
+  // dates
+  d.asap = q('[data-ld="asap"]').checked;
+  if(d.asap){
+    d.estPickupDate = localToday(); d.estDeliveryDate = ""; d.firmDate = "none";
+  } else {
+    d.estPickupDate = val("estPickup"); d.estDeliveryDate = val("estDelivery"); d.firmDate = radio("ld_firm");
+    if(!d.estPickupDate && !d.estDeliveryDate) fail("dates", "Enter an estimated pickup or delivery date (or tick ASAP).", q('[data-ld="estPickup"]'));
+    else if(d.estPickupDate && d.estDeliveryDate && d.estDeliveryDate < d.estPickupDate) fail("dates", "Delivery can't be before pickup.", q('[data-ld="estDelivery"]'));
+    else if(d.firmDate === "pickup" && !d.estPickupDate) fail("dates", "Enter an estimated pickup date to mark it as firm.", q('[data-ld="estPickup"]'));
+    else if(d.firmDate === "delivery" && !d.estDeliveryDate) fail("dates", "Enter an estimated delivery date to mark it as firm.", q('[data-ld="estDelivery"]'));
+  }
+
+  // weight + dimensions
+  const wv = Number(val("weight"));
+  if(!val("weight") || !(wv > 0)) fail("weight", "Weight must be a positive number.", q('[data-ld="weight"]'));
+  d.weight = {value: wv, unit: q('[data-ld="weightUnit"]').value};
+  const dl = Number(val("dimL")), dw = Number(val("dimW")), dh = Number(val("dimH"));
+  if(![val("dimL"), val("dimW"), val("dimH")].every(Boolean) || !(dl > 0 && dw > 0 && dh > 0)){
+    fail("dims", "Length, width and height must all be positive numbers.", q('[data-ld="dimL"]'));
+  }
+  d.dimensions = {l: dl, w: dw, h: dh, unit: q('[data-ld="dimUnit"]').value};
+
+  // equipment
+  if(root.dataset.kind === "post"){
+    d.equipment = val("equipment");
+    d.equipmentOther = "";
+    if(d.equipment === EQUIP_OTHER){
+      d.equipmentOther = val("equipmentOther");
+      if(!d.equipmentOther) fail("equipOther", "Describe the equipment needed.", q('[data-ld="equipmentOther"]'));
+    }
+  }
+
+  // certifications, DG, permits, RUA
+  d.dangerousGoods = radio("ld_dg") === "yes";
+  d.requiredCerts = [...root.querySelectorAll('[data-ld="cert"]:checked')].map(c=>c.value);
+  if(d.dangerousGoods && !d.requiredCerts.includes("TDG")) d.requiredCerts.push("TDG");
+  d.otherCerts = val("otherCerts");
+  d.siteOrientation = val("siteOrientation");
+  d.dgClassUn = d.dangerousGoods ? val("dgClassUn") : "";
+  d.erapNumber = d.dangerousGoods ? val("erapNumber") : "";
+  d.permits = radio("ld_permits");
+  d.roadUseAgreement = radio("ld_rua");
+  d.ruaNotes = d.roadUseAgreement === "yes" ? val("ruaNotes") : "";
+  d.notes = val("notes");
+  return d;
+}
+
 // ---------------- Render: views ----------------
 function renderBoard(){
   let trucks = DATA.trucks.filter(t=>t.status==="available");
@@ -722,13 +1031,14 @@ function renderRequests(){
         <div class="top-row">
           <div>
             <div class="company">${r.customerName}</div>
-            <span class="equip">${r.equipment}</span>
+            <span class="equip">${esc(equipLabel(r))}</span>
           </div>
           ${statusBadge(r)}
         </div>
         <div class="loc-row">${routeHtml(r.pickup, r.stops, r.delivery, {kind:"request", id:r.id})}</div>
         ${partiesLine(r)?`<div class="meta" style="margin-bottom:4px;">${partiesLine(r)}</div>`:""}
-        <div class="meta">Pickup ${fmtDate(r.pickupDate)}${r.weight?` · ${r.weight}`:""} · ${bids.length} bid${bids.length===1?"":"s"}</div>
+        <div class="meta" style="margin-bottom:6px;">${esc(dateLine(r))} · ${bids.length} bid${bids.length===1?"":"s"}</div>
+        ${detailsBlock(r)}
         ${r.notes?`<div class="notes">${r.notes}</div>`:""}
         ${r.received
           ? `<span class="badge booked">Received</span>`
@@ -801,24 +1111,7 @@ function renderPostLoad(){
       ${locationField("pickup", "Pickup Location", true)}
       ${stopsBlock("load")}
       ${locationField("delivery", "Delivery Location", true)}
-      <div class="row2">
-        <div>
-          <label>Pickup Date</label>
-          <input type="date" name="pickupDate" required value="${todayPlus(2)}">
-        </div>
-        <div>
-          <label>Equipment Needed</label>
-          <select name="equipment">${EQUIPMENT_TYPES.map(e=>`<option value="${e}">${e}</option>`).join("")}</select>
-        </div>
-      </div>
-      <div>
-        <label>Approx. Weight / Volume (optional)</label>
-        <input name="weight" placeholder="e.g. 18,000 lbs">
-      </div>
-      <div>
-        <label>Notes</label>
-        <textarea name="notes" placeholder="Load details, dock requirements, tarping, etc."></textarea>
-      </div>
+      ${loadDetailsFields({kind:"post"})}
       <div><button class="btn" type="submit">Post Load Request</button></div>
     </form>
   </div>
@@ -947,7 +1240,8 @@ function renderActivity(){
             <h3>${esc(endsText(r.pickup, r.delivery))}</h3>
             ${statusBadge(r)}
           </div>
-          <div class="meta">Pickup ${fmtDate(r.pickupDate)} · Customer: ${esc(r.customerName)}</div>
+          <div class="meta">${esc(dateLine(r))} · Customer: ${esc(r.customerName)}</div>
+          ${detailsBlock(r)}
           ${stopListHtml(r.pickup, r.stops, r.delivery)}
           ${(r.status==="booked" && !r.received) ? `<button class="btn small" style="margin-top:10px;" onclick='markReceived(${JSON.stringify(r.id)})'>Mark as Received</button>` : ""}
         </div>`;
@@ -972,10 +1266,11 @@ function renderActivity(){
           directReqs.map(r=>`
             <div class="bid-row" style="flex-direction:column;align-items:stretch;gap:6px;">
               <div style="display:flex;justify-content:space-between;">
-                <span><b>${r.customerName}</b> — ${esc(endsText(r.pickup, r.delivery))} (${fmtDate(r.pickupDate)})</span>
+                <span><b>${r.customerName}</b> — ${esc(endsText(r.pickup, r.delivery))} (${esc(dateLine(r))})</span>
                 ${statusBadge(r)}
               </div>
               ${partiesLine(r)?`<div class="meta" style="margin:0;">${partiesLine(r)}</div>`:""}
+              ${detailsBlock(r)}
               ${stopListHtml(r.pickup, r.stops, r.delivery)}
               ${(r.status!=='booked' && !r.received) ? (isReceiver ? VIEW_ONLY_NOTE : `<button class="btn small secondary" style="align-self:flex-start;" onclick='openModal("submitBid", ${JSON.stringify(r.id)})'>Submit a Bid</button>`) : ""}
             </div>
@@ -1012,7 +1307,8 @@ function renderActivity(){
           ${statusBadge(r)}
         </div>
         ${partiesLine(r)?`<div class="meta" style="margin-bottom:4px;">${partiesLine(r)}</div>`:""}
-        <div class="meta">Pickup ${fmtDate(r.pickupDate)} · ${r.equipment}${r.weight?` · ${r.weight}`:""}</div>
+        <div class="meta">${esc(dateLine(r))} · ${esc(equipLabel(r))}</div>
+        ${detailsBlock(r)}
         ${stopListHtml(r.pickup, r.stops, r.delivery)}
         ${reqBids.length===0 ? `<p style="font-size:13px;color:var(--gray);margin:8px 0 0;">No bids received yet.</p>` :
           reqBids.map(b=>`
@@ -1062,18 +1358,7 @@ function renderModal(){
           </div>
           ${stopsBlock("quote")}
           ${locationField("delivery", "Delivery Location", true, truck.to)}
-          <div>
-            <label>Pickup Date</label>
-            <input type="date" name="pickupDate" required value="${truck.availFrom}">
-          </div>
-          <div>
-            <label>Approx. Weight / Volume (optional)</label>
-            <input name="weight" placeholder="e.g. 20,000 lbs">
-          </div>
-          <div>
-            <label>Notes</label>
-            <textarea name="notes" placeholder="Load details, dock requirements, etc."></textarea>
-          </div>
+          ${loadDetailsFields({kind:"quote", truck})}
           <div class="actions">
             <button type="button" class="btn ghost" onclick="closeModal()">Cancel</button>
             <button type="submit" class="btn">Send Request</button>
@@ -1089,7 +1374,8 @@ function renderModal(){
     <div class="overlay" onclick="closeModalIfBackground(event)">
       <div class="modal">
         <h2>Submit a Bid</h2>
-        <div class="sub">${req.customerName}: ${esc(endsText(req.pickup, req.delivery))} · pickup ${fmtDate(req.pickupDate)} · ${req.equipment}${partiesLine(req)?`<div style="margin-top:4px;">${partiesLine(req)}</div>`:""}${stopListHtml(req.pickup, req.stops, req.delivery)}</div>
+        <div class="sub">${req.customerName}: ${esc(endsText(req.pickup, req.delivery))}${partiesLine(req)?`<div style="margin-top:4px;">${partiesLine(req)}</div>`:""}${stopListHtml(req.pickup, req.stops, req.delivery)}</div>
+        ${loadRequirementsHtml(req)}
         <form class="stack" onsubmit="return handleSubmitBid(event, '${req.id}')">
           <div>
             <label>Your Company Name</label>
@@ -1170,17 +1456,14 @@ function handlePostLoad(e){
   const pickup = readLoc(locWrap(f, "pickup"), bad);
   const stops = readStops(f.querySelector(".stops-block"), bad);
   const delivery = readLoc(locWrap(f, "delivery"), bad);
+  const details = readLoadDetails(f.querySelector(".ld[data-kind]"), bad);
   if(bad.length){ focusFirstBad(bad); return false; }
   const customerName = f.elements["customerName"].value.trim();
   postLoadRequest({
     customerName,
     pickupCompany: f.elements["pickupCompany"].value.trim(),
     receiverName: f.elements["receiverName"].value.trim() || customerName,
-    pickup, stops, delivery,
-    pickupDate: f.elements["pickupDate"].value,
-    equipment: f.elements["equipment"].value,
-    weight: f.elements["weight"].value.trim(),
-    notes: f.elements["notes"].value.trim()
+    pickup, stops, delivery, details
   });
   return false;
 }
@@ -1191,16 +1474,14 @@ function handleRequestQuote(e, truckId){
   const truck = DATA.trucks.find(t=>t.id===truckId);
   const stops = readStops(f.querySelector(".stops-block"), bad);
   const delivery = readLoc(locWrap(f, "delivery"), bad);
+  const details = readLoadDetails(f.querySelector(".ld[data-kind]"), bad);
   if(bad.length){ focusFirstBad(bad); return false; }
   const customerName = f.elements["customerName"].value.trim();
   requestQuoteOnTruck(truck, {
     customerName,
     pickupCompany: f.elements["pickupCompany"].value.trim(),
     receiverName: f.elements["receiverName"].value.trim() || customerName,
-    stops, delivery,
-    pickupDate: f.elements["pickupDate"].value,
-    weight: f.elements["weight"].value.trim(),
-    notes: f.elements["notes"].value.trim()
+    stops, delivery, details
   });
   return false;
 }

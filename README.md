@@ -38,6 +38,21 @@ Between the start and end, use **+ Add stop** to add up to 20 stops. Each stop h
 
 Browser data was bumped to `backhaulLoadBoard_data_v4`; older saved records are converted on load (string locations become address objects, a single old stop becomes a one-item stop list).
 
+## Load details
+
+"Post a Load Request" and the "Request a Quote" popup share one set of load-detail fields (in a quote the equipment is fixed to the truck):
+
+- **Dates:** an ASAP toggle (ASAP requests carry a rush premium, currently 40%, set by `ASAP_PREMIUM_PCT` in `index.html`), or an estimated pickup date and/or delivery date, plus which one is firm (pickup, delivery or neither). At least one date is required and delivery can't be before pickup.
+- **Weight and dimensions:** both required, positive numbers. Weight in lbs or kg, dimensions (L × W × H) in ft or m. Approximate is fine.
+- **Equipment:** the usual list plus "Not sure — OG will advise" and "Other (describe)", which needs a description. Cranes are not available through OG Load Board.
+- **Driver certifications required at site:** First Aid, H2S Alive, WHMIS, TDG, CSO, Fall Protection, plus optional other certifications and site orientation. No driver names or personal details are collected, since that stays between carrier and customer.
+- **Dangerous goods** (Yes ticks TDG and asks for the TDG class / UN number and ERAP number), **permits** (Yes / No / Not sure) and **road use agreement** (Yes / No / Not sure, with optional reference notes).
+- **Notes**, free text.
+
+Cards and My Activity show the date line, weight and dimensions, and small badges (ASAP, Dangerous Goods, Permits, RUA and one chip per required certification). The Submit a Bid popup shows a full "Load Requirements" summary above the price. Over-height, over-dimension and pilot cars are not in this version.
+
+Browser data was bumped to `backhaulLoadBoard_data_v5`; older requests are converted on load (the old pickup date becomes the estimated pickup date, and a weight such as "18,000 lbs" is parsed, otherwise it is kept in the notes).
+
 ## Limits of the prototype
 
 Data is stored in the browser's `localStorage`, so it resets per-browser and there's no real backend or persistence across devices. There's no password or real login. This is for concept validation and demoing the marketplace flow, not production use.
