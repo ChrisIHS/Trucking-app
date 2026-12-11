@@ -100,6 +100,7 @@
   .reg-chip{background:rgba(47,143,91,0.25);color:#bdf0d2;font-size:12px;font-weight:700;padding:4px 9px;border-radius:20px;white-space:nowrap;}
   .signup-link{background:none;border:1px solid rgba(255,255,255,0.4);color:#fff;font-size:12px;font-weight:700;padding:4px 10px;border-radius:20px;cursor:pointer;white-space:nowrap;}
   .signup-link:hover{background:rgba(255,255,255,0.12);}
+  .view-only{font-size:12px;color:var(--gray);}
   @media (max-width:760px){
     .layout{flex-direction:column;}
     nav.side{width:100%;display:flex;overflow-x:auto;padding:8px;}
@@ -131,9 +132,9 @@ const CITIES = [
   {city:"Estevan", prov:"SK"}, {city:"Moose Jaw", prov:"SK"}, {city:"Swift Current", prov:"SK"}
 ];
 
-// v2: equipment list changed and accounts added. New keys so stale v1 data (with the removed equipment types) isn't reused.
-const STORE_KEY = "backhaulLoadBoard_data_v2";
-const IDENTITY_KEY = "backhaulLoadBoard_identity_v2";
+// v3: shipper became customer and a receiver role was added. New keys so old saved browser data isn't reused.
+const STORE_KEY = "backhaulLoadBoard_data_v3";
+const IDENTITY_KEY = "backhaulLoadBoard_identity_v3";
 
 function uid(prefix){ return prefix + "_" + Date.now().toString(36) + Math.random().toString(36).slice(2,7); }
 function todayPlus(days){ const d=new Date(); d.setDate(d.getDate()+days); return d.toISOString().slice(0,10); }
@@ -151,9 +152,10 @@ function seedData(){
   ];
 
   const openRequests = [
-    {id:uid("req"), type:"open", shipperName:"Alta Building Supply", pickup:"Edmonton, AB", delivery:"Fort McMurray, AB", pickupDate:todayPlus(3), equipment:"Dry Van", weight:"18,000 lbs", notes:"Palletized building materials, dock-to-dock, tailgate not required.", status:"open"},
-    {id:uid("req"), type:"open", shipperName:"Western Ag Co-op", pickup:"Regina, SK", delivery:"Calgary, AB", pickupDate:todayPlus(4), equipment:"Flatbed", weight:"32,000 lbs", notes:"Bagged seed on pallets, tarp required.", status:"open"},
-    {id:uid("req"), type:"open", shipperName:"Coastal Building Products", pickup:"Vancouver, BC", delivery:"Kelowna, BC", pickupDate:todayPlus(2), equipment:"Hot Shot", weight:"6,000 lbs", notes:"Time-sensitive fixtures for a job site, needs to arrive same day.", status:"open"},
+    {id:uid("req"), type:"open", customerName:"Alta Building Supply", pickup:"Edmonton, AB", delivery:"Fort McMurray, AB", pickupDate:todayPlus(3), equipment:"Dry Van", weight:"18,000 lbs", notes:"Palletized building materials, dock-to-dock, tailgate not required.", status:"open"},
+    {id:uid("req"), type:"open", customerName:"Western Ag Co-op", pickup:"Regina, SK", delivery:"Calgary, AB", pickupDate:todayPlus(4), equipment:"Flatbed", weight:"32,000 lbs", notes:"Bagged seed on pallets, tarp required.", status:"open"},
+    {id:uid("req"), type:"open", customerName:"Coastal Building Products", pickup:"Vancouver, BC", delivery:"Kelowna, BC", pickupDate:todayPlus(2), equipment:"Hot Shot", weight:"6,000 lbs", notes:"Time-sensitive fixtures for a job site, needs to arrive same day.", status:"open"},
+    {id:uid("req"), type:"open", customerName:"Cenovus Energy", pickupCompany:"Pacesetter Rentals", receiverName:"Cenovus – Christina Lake", pickup:"Edmonton, AB", delivery:"Fort McMurray, AB", pickupDate:todayPlus(3), equipment:"Winch Truck", weight:"12,000 lbs", notes:"Rental equipment picked up from Pacesetter, delivered to the Christina Lake site. Site orientation required.", status:"open"},
   ];
 
   const bids = [];
@@ -195,7 +197,8 @@ function setToast(msg){ toastMsg = msg; render(); setTimeout(()=>{ toastMsg=null
 
 // ---------------- Derived helpers ----------------
 function myCarrierTrucks(){ return DATA.trucks.filter(t => t.carrierName === IDENTITY.companyName); }
-function myShipperRequests(){ return DATA.requests.filter(r => r.shipperName === IDENTITY.companyName); }
+function myCustomerRequests(){ return DATA.requests.filter(r => r.customerName === IDENTITY.companyName); }
+function myIncomingLoads(){ return DATA.requests.filter(r => sameName(r.receiverName, IDENTITY.companyName)); }
 function bidsForRequest(reqId){ return DATA.bids.filter(b => b.requestId === reqId); }
 function myBids(){ return DATA.bids.filter(b => b.carrierName === IDENTITY.companyName); }
 function directRequestsForMyTrucks(){
@@ -218,24 +221,26 @@ function postTruck(form){
 
 function postLoadRequest(form){
   DATA.requests.push({
-    id: uid("req"), type:"open", shipperName: form.shipperName, pickup: form.pickup,
+    id: uid("req"), type:"open", customerName: form.customerName,
+    pickupCompany: form.pickupCompany || "", receiverName: form.receiverName || form.customerName, pickup: form.pickup,
     via: form.via || "", delivery: form.delivery, pickupDate: form.pickupDate, equipment: form.equipment,
     weight: form.weight || "", notes: form.notes || "", status:"open"
   });
   saveData(DATA);
-  IDENTITY = {role:"shipper", companyName: form.shipperName}; saveIdentity(IDENTITY);
+  IDENTITY = {role:"customer", companyName: form.customerName}; saveIdentity(IDENTITY);
   setToast("Load request posted — carriers can now bid.");
   VIEW = "requests"; render();
 }
 
 function requestQuoteOnTruck(truck, form){
   DATA.requests.push({
-    id: uid("req"), type:"direct", truckId: truck.id, shipperName: form.shipperName,
+    id: uid("req"), type:"direct", truckId: truck.id, customerName: form.customerName,
+    pickupCompany: form.pickupCompany || "", receiverName: form.receiverName || form.customerName,
     pickup: truck.from, delivery: form.delivery, pickupDate: form.pickupDate,
     equipment: truck.equipment, weight: form.weight || "", notes: form.notes || "", status:"open"
   });
   saveData(DATA);
-  IDENTITY = {role:"shipper", companyName: form.shipperName}; saveIdentity(IDENTITY);
+  IDENTITY = {role:"customer", companyName: form.customerName}; saveIdentity(IDENTITY);
   modal = null;
   setToast(`Quote request sent to ${truck.carrierName}.`);
   render();
@@ -282,8 +287,20 @@ function signUp(account){
   DATA.accounts.push({ id: uid("acct"), createdAt: Date.now(), ...account });
   saveData(DATA);
   IDENTITY = {role: account.role, companyName: account.companyName}; saveIdentity(IDENTITY);
-  setToast(account.role==="carrier" ? "Welcome aboard! Post your first truck." : "Welcome aboard! Post your first load.");
-  VIEW = account.role==="carrier" ? "post-truck" : "post-load"; render();
+  if(account.role==="carrier"){ setToast("Welcome aboard! Post your first truck."); VIEW = "post-truck"; }
+  else if(account.role==="customer"){ setToast("Welcome aboard! Post your first load."); VIEW = "post-load"; }
+  else { setToast("Welcome aboard! Loads headed to you will show up here."); VIEW = "activity"; }
+  render();
+}
+
+// Receiver confirms a booked load has arrived.
+function markReceived(requestId){
+  const r = DATA.requests.find(r=>r.id===requestId);
+  if(!r) return;
+  r.received = true;
+  r.receivedAt = Date.now();
+  saveData(DATA);
+  setToast("Marked as received.");
 }
 
 function resetDemoData(){
@@ -303,7 +320,8 @@ function renderHeader(){
         <span>Acting as</span>
         <select class="role-select" id="roleSelect" onchange="onRoleChange(this.value)">
           <option value="carrier" ${IDENTITY.role==="carrier"?"selected":""}>Carrier</option>
-          <option value="shipper" ${IDENTITY.role==="shipper"?"selected":""}>Shipper</option>
+          <option value="customer" ${IDENTITY.role==="customer"?"selected":""}>Customer</option>
+          <option value="receiver" ${IDENTITY.role==="receiver"?"selected":""}>Receiver</option>
         </select>
         <input id="companyNameInput" type="text" placeholder="Your company name" value="${escapeAttr(IDENTITY.companyName)}" oninput="onCompanyNameChange(this.value)">
         ${isRegistered() ? `<span class="reg-chip">✓ Registered</span>` : `<button class="signup-link" onclick="setSignupRole(IDENTITY.role); setView('signup')">Sign up</button>`}
@@ -321,8 +339,8 @@ function renderNav(){
   <nav class="side">
     ${navItem("board","Load Board", DATA.trucks.filter(t=>t.status==="available").length)}
     ${navItem("requests","Open Load Requests", DATA.requests.filter(r=>r.type==="open"&&r.status!=="booked").length)}
-    ${navItem("post-truck","Post Truck Availability")}
-    ${navItem("post-load","Post a Load Request")}
+    ${IDENTITY.role==="receiver" ? "" : navItem("post-truck","Post Truck Availability")}
+    ${IDENTITY.role==="receiver" ? "" : navItem("post-load","Post a Load Request")}
     ${navItem("activity","My Activity")}
     ${navItem("signup","Sign Up")}
     <div style="padding:16px 20px 4px;">
@@ -337,6 +355,27 @@ function escapeAttr(s){ return (s||"").replace(/"/g,'&quot;'); }
 function routeText(t){ return [t.from, t.via, t.to].filter(Boolean).join(" → "); }
 // Same idea for a load request: "Pickup → Stop → Delivery"
 function loadRoute(r){ return [r.pickup, r.via, r.delivery].filter(Boolean).join(" → "); }
+
+function sameName(a, b){ return (a||"").trim().toLowerCase() === (b||"").trim().toLowerCase(); }
+function esc(s){ return String(s==null?"":s).replace(/[&<>"']/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
+
+// "Customer: X · Pickup: Y · Receiver: Z". Parts that are empty or repeat the customer are skipped,
+// and nothing is shown when there's nothing beyond the customer.
+function partiesLine(r){
+  const differs = v => v && !sameName(v, r.customerName);
+  const parts = [];
+  if(differs(r.pickupCompany)) parts.push(`Pickup: ${esc(r.pickupCompany)}`);
+  if(differs(r.receiverName))  parts.push(`Receiver: ${esc(r.receiverName)}`);
+  return parts.length ? [`Customer: ${esc(r.customerName)}`, ...parts].join(" · ") : "";
+}
+
+// Status badge for a request; "Received" (green) replaces the status once the receiver has confirmed.
+function statusBadge(r){
+  if(r.received) return `<span class="badge booked">Received</span>`;
+  return `<span class="badge ${r.status==="booked"?"booked":r.status==="bidding"?"bidding":"open"}">${r.status}</span>`;
+}
+
+const VIEW_ONLY_NOTE = `<span class="view-only">Receivers can view only</span>`;
 
 // ---------------- Render: views ----------------
 function renderBoard(){
@@ -382,7 +421,7 @@ function renderBoard(){
         <div class="loc-row">📍 ${t.from}${t.via?` → ${t.via}`:""}${t.to?` → <b>${t.to}</b>`:""}</div>
         <div class="meta">Available ${fmtDate(t.availFrom)} – ${fmtDate(t.availTo)}</div>
         ${t.notes?`<div class="notes">${t.notes}</div>`:""}
-        <button class="btn" onclick='openModal("requestQuote", ${JSON.stringify(t.id)})'>Request a Quote</button>
+        ${IDENTITY.role==="receiver" ? VIEW_ONLY_NOTE : `<button class="btn" onclick='openModal("requestQuote", ${JSON.stringify(t.id)})'>Request a Quote</button>`}
       </div>
     `).join("")}
   </div>`}
@@ -393,7 +432,7 @@ function renderRequests(){
   const reqs = DATA.requests.filter(r=>r.type==="open");
   return `
   <h1 class="page-title">Open Load Requests</h1>
-  <p class="page-sub">Loads posted by shippers looking for a carrier. Any carrier can submit a bid — no truck posting required first.</p>
+  <p class="page-sub">Loads posted by customers looking for a carrier. Any carrier can submit a bid — no truck posting required first.</p>
 
   ${reqs.length===0 ? `<div class="empty-state">No open load requests yet.</div>` : `
   <div class="card-grid">
@@ -403,17 +442,21 @@ function renderRequests(){
       <div class="card">
         <div class="top-row">
           <div>
-            <div class="company">${r.shipperName}</div>
+            <div class="company">${r.customerName}</div>
             <span class="equip">${r.equipment}</span>
           </div>
-          <span class="badge ${r.status==="booked"?"booked":r.status==="bidding"?"bidding":"open"}">${r.status}</span>
+          ${statusBadge(r)}
         </div>
         <div class="loc-row">${r.pickup}${r.via?` → ${r.via}`:""} → <b>${r.delivery}</b></div>
+        ${partiesLine(r)?`<div class="meta" style="margin-bottom:4px;">${partiesLine(r)}</div>`:""}
         <div class="meta">Pickup ${fmtDate(r.pickupDate)}${r.weight?` · ${r.weight}`:""} · ${bids.length} bid${bids.length===1?"":"s"}</div>
         ${r.notes?`<div class="notes">${r.notes}</div>`:""}
-        ${r.status==="booked"
-          ? `<span class="badge booked">Booked</span>`
-          : `<button class="btn secondary" onclick='openModal("submitBid", ${JSON.stringify(r.id)})'>Submit a Bid</button>`}
+        ${r.received
+          ? `<span class="badge booked">Received</span>`
+          : r.status==="booked"
+            ? `<span class="badge booked">Booked</span>`
+            : IDENTITY.role==="receiver" ? VIEW_ONLY_NOTE
+            : `<button class="btn secondary" onclick='openModal("submitBid", ${JSON.stringify(r.id)})'>Submit a Bid</button>`}
       </div>`;
     }).join("")}
   </div>`}
@@ -423,7 +466,7 @@ function renderRequests(){
 function renderPostTruck(){
   return `
   <h1 class="page-title">Post Truck Availability</h1>
-  <p class="page-sub">Let shippers know where your empty truck is leaving from, where it's headed, and when — so they can send you a backhaul request.</p>
+  <p class="page-sub">Let customers know where your empty truck is leaving from, where it's headed, and when — so they can send you a backhaul request.</p>
   <datalist id="cityList">${CITIES.map(c=>`<option value="${c.city}, ${c.prov}"></option>`).join("")}</datalist>
   <div class="form-card">
     <form class="stack" onsubmit="return handlePostTruck(event)">
@@ -480,8 +523,17 @@ function renderPostLoad(){
   <div class="form-card">
     <form class="stack" onsubmit="return handlePostLoad(event)">
       <div>
-        <label>Shipper / Company Name</label>
-        <input name="shipperName" required value="${escapeAttr(IDENTITY.role==='shipper'?IDENTITY.companyName:'')}" placeholder="e.g. Alta Building Supply">
+        <label>Customer / Company Name (who's paying)</label>
+        <input name="customerName" required value="${escapeAttr(IDENTITY.role==='customer'?IDENTITY.companyName:'')}" placeholder="e.g. Alta Building Supply">
+      </div>
+      <div>
+        <label>Pickup From (company, if different from customer)</label>
+        <input name="pickupCompany" placeholder="e.g. Pacesetter Rentals">
+      </div>
+      <div>
+        <label>Receiver / Consignee</label>
+        <input name="receiverName" placeholder="e.g. Cenovus – Christina Lake">
+        <div class="hint">Leave blank if the customer is also receiving it</div>
       </div>
       <div class="row2">
         <div>
@@ -527,24 +579,30 @@ function renderPostLoad(){
 
 function renderSignup(){
   const isCarrier = SIGNUP_ROLE === "carrier";
-  const nCarriers = DATA.accounts.filter(a=>a.role==="carrier").length;
-  const nShippers = DATA.accounts.filter(a=>a.role==="shipper").length;
+  const isCustomer = SIGNUP_ROLE === "customer";
+  const isReceiver = SIGNUP_ROLE === "receiver";
+  const count = r => DATA.accounts.filter(a=>a.role===r).length;
+  const plural = (n, w) => `${n} ${w}${n===1?"":"s"}`;
   const equipmentChecks = EQUIPMENT_TYPES.map(e=>`<label><input type="checkbox" name="equipment" value="${e}"> ${e}</label>`).join("");
+  const nameLabel = isCarrier ? "Carrier / Company Name" : isCustomer ? "Customer / Company Name" : "Company / Site Name";
+  const namePlaceholder = isCarrier ? "e.g. Northline Freight Ltd." : isCustomer ? "e.g. Alta Building Supply" : "e.g. Cenovus – Christina Lake";
+  const roleLabel = isCarrier ? "Carrier" : isCustomer ? "Customer" : "Receiver";
 
   return `
   <h1 class="page-title">Sign Up</h1>
-  <p class="page-sub">Create a free account. Carriers list empty trucks and bid on loads; shippers post loads and request quotes. Prototype only: details are saved in this browser and there is no password or real login yet. ${nCarriers} carrier${nCarriers===1?"":"s"} and ${nShippers} shipper${nShippers===1?"":"s"} registered here so far.</p>
+  <p class="page-sub">Create a free account. Customers post loads and request quotes; carriers list empty trucks and bid on loads; receivers see the loads headed to their site. Prototype only: details are saved in this browser and there is no password or real login yet. ${plural(count("customer"),"customer")}, ${plural(count("carrier"),"carrier")} and ${plural(count("receiver"),"receiver")} registered here so far.</p>
 
   <div class="tabs">
+    <button class="${isCustomer?"active":""}" onclick="setSignupRole('customer')">I'm a Customer</button>
     <button class="${isCarrier?"active":""}" onclick="setSignupRole('carrier')">I'm a Carrier</button>
-    <button class="${!isCarrier?"active":""}" onclick="setSignupRole('shipper')">I'm a Shipper</button>
+    <button class="${isReceiver?"active":""}" onclick="setSignupRole('receiver')">I'm a Receiver</button>
   </div>
 
   <div class="form-card">
     <form class="stack" onsubmit="return handleSignup(event, '${SIGNUP_ROLE}')">
       <div>
-        <label>${isCarrier?"Carrier / Company Name":"Shipper / Company Name"}</label>
-        <input name="companyName" required value="${escapeAttr(IDENTITY.role===SIGNUP_ROLE?IDENTITY.companyName:'')}" placeholder="${isCarrier?"e.g. Northline Freight Ltd.":"e.g. Alta Building Supply"}">
+        <label>${nameLabel}</label>
+        <input name="companyName" required value="${escapeAttr(IDENTITY.role===SIGNUP_ROLE?IDENTITY.companyName:'')}" placeholder="${namePlaceholder}">
       </div>
       <div class="row2">
         <div>
@@ -586,7 +644,7 @@ function renderSignup(){
       <div>
         <label class="inline-check"><input type="checkbox" name="insurance" required> I carry valid cargo and liability insurance</label>
       </div>
-      ` : `
+      ` : isCustomer ? `
       <div>
         <label>What Do You Typically Ship?</label>
         <input name="freightType" required placeholder="e.g. Palletized building materials">
@@ -603,9 +661,18 @@ function renderSignup(){
         <label>Equipment You Usually Need (optional)</label>
         <div class="check-grid">${equipmentChecks}</div>
       </div>
+      ` : `
+      <div>
+        <label>Site / facility name or LSD (optional)</label>
+        <input name="siteName" placeholder="e.g. Christina Lake Central Plant">
+      </div>
+      <div>
+        <label>Site orientation or access requirements (optional)</label>
+        <textarea name="siteAccess" placeholder="e.g. Cenovus orientation required"></textarea>
+      </div>
       `}
       <div class="form-error" id="signupError"></div>
-      <div><button class="btn" type="submit">Create ${isCarrier?"Carrier":"Shipper"} Account</button></div>
+      <div><button class="btn" type="submit">Create ${roleLabel} Account</button></div>
     </form>
   </div>
   `;
@@ -616,7 +683,28 @@ function renderActivity(){
     return `<h1 class="page-title">My Activity</h1><div class="empty-state">Enter your company name in the top bar, and post a truck or a load, to see your activity here.</div>`;
   }
 
+  const isReceiver = IDENTITY.role === "receiver";
   let html = `<h1 class="page-title">My Activity</h1><p class="page-sub">Everything tied to <b>${IDENTITY.companyName}</b> across the marketplace.</p>`;
+
+  // Receiver: loads headed to me
+  if(isReceiver){
+    const incoming = myIncomingLoads();
+    html += `<div class="section-title">Incoming Loads</div>`;
+    if(!incoming.length){
+      html += `<div class="empty-state">No loads are headed to ${esc(IDENTITY.companyName)} yet.</div>`;
+    } else {
+      incoming.forEach(r=>{
+        html += `<div class="activity-block">
+          <div class="top-row">
+            <h3>${loadRoute(r)}</h3>
+            ${statusBadge(r)}
+          </div>
+          <div class="meta">Pickup ${fmtDate(r.pickupDate)} · Customer: ${esc(r.customerName)}</div>
+          ${(r.status==="booked" && !r.received) ? `<button class="btn small" onclick='markReceived(${JSON.stringify(r.id)})'>Mark as Received</button>` : ""}
+        </div>`;
+      });
+    }
+  }
 
   // Carrier: truck postings + direct requests against them
   const trucks = myCarrierTrucks();
@@ -634,10 +722,11 @@ function renderActivity(){
           directReqs.map(r=>`
             <div class="bid-row" style="flex-direction:column;align-items:stretch;gap:6px;">
               <div style="display:flex;justify-content:space-between;">
-                <span><b>${r.shipperName}</b> — ${loadRoute(r)} (${fmtDate(r.pickupDate)})</span>
-                <span class="badge ${r.status==='booked'?'booked':r.status==='bidding'?'bidding':'open'}">${r.status}</span>
+                <span><b>${r.customerName}</b> — ${loadRoute(r)} (${fmtDate(r.pickupDate)})</span>
+                ${statusBadge(r)}
               </div>
-              ${r.status!=='booked' ? `<button class="btn small secondary" style="align-self:flex-start;" onclick='openModal("submitBid", ${JSON.stringify(r.id)})'>Submit a Bid</button>` : ""}
+              ${partiesLine(r)?`<div class="meta" style="margin:0;">${partiesLine(r)}</div>`:""}
+              ${(r.status!=='booked' && !r.received) ? (isReceiver ? VIEW_ONLY_NOTE : `<button class="btn small secondary" style="align-self:flex-start;" onclick='openModal("submitBid", ${JSON.stringify(r.id)})'>Submit a Bid</button>`) : ""}
             </div>
           `).join("")}
       </div>`;
@@ -653,15 +742,15 @@ function renderActivity(){
       const req = DATA.requests.find(r=>r.id===b.requestId);
       if(!req) return;
       html += `<div class="bid-row">
-        <span>${req.shipperName}: ${loadRoute(req)} —<span class="price">$${b.price}</span></span>
+        <span>${req.customerName}: ${loadRoute(req)} —<span class="price">$${b.price}</span></span>
         <span class="badge ${b.status}">${b.status}</span>
       </div>`;
     });
     html += `</div>`;
   }
 
-  // Shipper: my load requests + bids received
-  const myReqs = myShipperRequests();
+  // Customer: my load requests + bids received
+  const myReqs = myCustomerRequests();
   if(myReqs.length){
     html += `<div class="section-title">My Load Requests</div>`;
     myReqs.forEach(r=>{
@@ -669,8 +758,9 @@ function renderActivity(){
       html += `<div class="activity-block">
         <div class="top-row">
           <h3>${loadRoute(r)}</h3>
-          <span class="badge ${r.status==='booked'?'booked':r.status==='bidding'?'bidding':'open'}">${r.status}</span>
+          ${statusBadge(r)}
         </div>
+        ${partiesLine(r)?`<div class="meta" style="margin-bottom:4px;">${partiesLine(r)}</div>`:""}
         <div class="meta">Pickup ${fmtDate(r.pickupDate)} · ${r.equipment}${r.weight?` · ${r.weight}`:""}</div>
         ${reqBids.length===0 ? `<p style="font-size:13px;color:var(--gray);margin:8px 0 0;">No bids received yet.</p>` :
           reqBids.map(b=>`
@@ -686,7 +776,7 @@ function renderActivity(){
     });
   }
 
-  if(!trucks.length && !bids.length && !myReqs.length){
+  if(!trucks.length && !bids.length && !myReqs.length && !isReceiver){
     html += `<div class="empty-state">No activity yet for ${IDENTITY.companyName}. Post a truck or a load request to get started.</div>`;
   }
 
@@ -706,8 +796,17 @@ function renderModal(){
         <div class="sub">${truck.carrierName} — ${truck.equipment} going ${routeText(truck)} (${fmtDate(truck.availFrom)} – ${fmtDate(truck.availTo)})</div>
         <form class="stack" onsubmit="return handleRequestQuote(event, '${truck.id}')">
           <div>
-            <label>Your Company Name</label>
-            <input name="shipperName" required value="${escapeAttr(IDENTITY.role==='shipper'?IDENTITY.companyName:'')}" placeholder="e.g. Alta Building Supply">
+            <label>Customer / Company Name (who's paying)</label>
+            <input name="customerName" required value="${escapeAttr(IDENTITY.role==='customer'?IDENTITY.companyName:'')}" placeholder="e.g. Alta Building Supply">
+          </div>
+          <div>
+            <label>Pickup From (company, if different from customer)</label>
+            <input name="pickupCompany" placeholder="e.g. Pacesetter Rentals">
+          </div>
+          <div>
+            <label>Receiver / Consignee</label>
+            <input name="receiverName" placeholder="e.g. Cenovus – Christina Lake">
+            <div class="hint">Leave blank if the customer is also receiving it</div>
           </div>
           <div>
             <label>Delivery Location</label>
@@ -740,7 +839,7 @@ function renderModal(){
     <div class="overlay" onclick="closeModalIfBackground(event)">
       <div class="modal">
         <h2>Submit a Bid</h2>
-        <div class="sub">${req.shipperName}: ${loadRoute(req)} · pickup ${fmtDate(req.pickupDate)} · ${req.equipment}</div>
+        <div class="sub">${req.customerName}: ${loadRoute(req)} · pickup ${fmtDate(req.pickupDate)} · ${req.equipment}${partiesLine(req)?`<div style="margin-top:4px;">${partiesLine(req)}</div>`:""}</div>
         <form class="stack" onsubmit="return handleSubmitBid(event, '${req.id}')">
           <div>
             <label>Your Company Name</label>
@@ -769,7 +868,12 @@ function renderModal(){
 function setView(v){ VIEW = v; modal = null; render(); }
 function setFilter(key, val){ FILTERS[key] = val; render(); }
 function clearFilters(){ FILTERS = {equipment:"", search:""}; render(); }
-function onRoleChange(v){ IDENTITY.role = v; saveIdentity(IDENTITY); render(); }
+function onRoleChange(v){
+  IDENTITY.role = v;
+  // Receivers can't post, so don't leave them on a posting page.
+  if(v==="receiver" && (VIEW==="post-truck" || VIEW==="post-load")) VIEW = "board";
+  saveIdentity(IDENTITY); render();
+}
 function onCompanyNameChange(v){ IDENTITY.companyName = v; saveIdentity(IDENTITY); }
 function openModal(type, payload){ modal = {type, payload}; render(); }
 function closeModal(){ modal = null; render(); }
@@ -803,8 +907,11 @@ function handlePostTruck(e){
 function handlePostLoad(e){
   e.preventDefault();
   const f = e.target;
+  const customerName = f.elements["customerName"].value.trim();
   postLoadRequest({
-    shipperName: f.elements["shipperName"].value.trim(),
+    customerName,
+    pickupCompany: f.elements["pickupCompany"].value.trim(),
+    receiverName: f.elements["receiverName"].value.trim() || customerName,
     pickup: f.elements["pickup"].value.trim(),
     via: f.elements["hasStop"].checked ? f.elements["via"].value.trim() : "",
     delivery: f.elements["delivery"].value.trim(),
@@ -820,8 +927,11 @@ function handleRequestQuote(e, truckId){
   e.preventDefault();
   const f = e.target;
   const truck = DATA.trucks.find(t=>t.id===truckId);
+  const customerName = f.elements["customerName"].value.trim();
   requestQuoteOnTruck(truck, {
-    shipperName: f.elements["shipperName"].value.trim(),
+    customerName,
+    pickupCompany: f.elements["pickupCompany"].value.trim(),
+    receiverName: f.elements["receiverName"].value.trim() || customerName,
     delivery: f.elements["delivery"].value.trim(),
     pickupDate: f.elements["pickupDate"].value,
     weight: f.elements["weight"].value.trim(),
@@ -865,15 +975,19 @@ function handleSignup(e, role){
     phone: f.elements["phone"].value.trim(),
     email,
     city: citySelect.value,
-    prov: citySelect.selectedOptions[0].getAttribute("data-prov"),
-    equipment
+    prov: citySelect.selectedOptions[0].getAttribute("data-prov")
   };
   if(role==="carrier"){
+    account.equipment = equipment;
     account.nscNumber = f.elements["nscNumber"].value.trim();
     account.fleetSize = f.elements["fleetSize"].value;
-  } else {
+  } else if(role==="customer"){
+    account.equipment = equipment;
     account.freightType = f.elements["freightType"].value.trim();
     account.volume = f.elements["volume"].value;
+  } else {
+    account.siteName = f.elements["siteName"].value.trim();
+    account.siteAccess = f.elements["siteAccess"].value.trim();
   }
   signUp(account);
   return false;
